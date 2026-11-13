@@ -19,6 +19,7 @@ import { BackendStatus } from "@/components/backend-status";
 
 const navigation = [
   { href: "/chat", label: "Chat", icon: MessageSquareText },
+  { href: "/agent", label: "Agent học tập", icon: Microscope },
   { href: "/documents", label: "Kho tài liệu", icon: FileStack },
   { href: "/ingest", label: "Ingest dữ liệu", icon: Upload },
   { href: "/evaluation", label: "Đánh giá RAG", icon: BarChart3 },
