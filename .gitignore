@@ -9,6 +9,10 @@ data/raw/*
 data/processed/*
 data/indexes/*
 data/models/*
+# Uploads staged by ingest jobs (user documents) until the job finishes.
+data/jobs/
+data/fixtures/
+data/reports/
 data/.pytest-run-*/
 data/.pytest-runtime-*/
 data/.pytest-ready-*/

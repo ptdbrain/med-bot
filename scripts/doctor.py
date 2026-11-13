@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
         settings = resolve_profile(args.profile, dict(args.overrides))
     except ValueError as exc:
         parser.error(str(exc))
-    checks = check_runtime(settings, probe_models=args.probe_models)
+    checks = check_runtime(settings, probe_models=args.probe_models, include_index=True)
     ready = is_ready(checks)
     report = {
         "profile": settings.profile_name,

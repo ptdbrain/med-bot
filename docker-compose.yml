@@ -5,10 +5,13 @@ services:
       args:
         INSTALL_AUDIO: ${INSTALL_AUDIO:-false}
         INSTALL_RAG: ${INSTALL_RAG:-false}
+        INSTALL_OCR: ${INSTALL_OCR:-false}
+        INSTALL_OCR_PADDLE: ${INSTALL_OCR_PADDLE:-false}
         INSTALL_FRONTEND: "false"
     env_file:
       - .env.example
     environment:
+      RAG_PROFILE: ${RAG_PROFILE:-demo}
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
@@ -24,12 +27,24 @@ services:
       VECTOR_STORE_PROVIDER: ${VECTOR_STORE_PROVIDER:-memory}
       DENSE_INDEX_PATH: ${DENSE_INDEX_PATH:-data/indexes/dense_vectors.db}
       DENSE_WRITE_BATCH_SIZE: ${DENSE_WRITE_BATCH_SIZE:-64}
+      INDEX_REVISION_RETENTION: ${INDEX_REVISION_RETENTION:-1}
+      INGEST_WORKER_ENABLED: ${INGEST_WORKER_ENABLED:-true}
+      INGEST_JOB_LEASE_SECONDS: ${INGEST_JOB_LEASE_SECONDS:-120}
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-medtutor_chunks}
       CHUNK_SIZE: ${CHUNK_SIZE:-900}
       CHUNK_OVERLAP: ${CHUNK_OVERLAP:-120}
       CHUNK_MIN_SIZE: ${CHUNK_MIN_SIZE:-180}
-      HYBRID_CANDIDATE_MULTIPLIER: ${HYBRID_CANDIDATE_MULTIPLIER:-4}
+      CHUNK_UNIT: ${CHUNK_UNIT:-tokens}
+      CHUNK_TOKEN_TARGET: ${CHUNK_TOKEN_TARGET:-500}
+      CHUNK_TOKEN_OVERLAP: ${CHUNK_TOKEN_OVERLAP:-80}
+      CHUNK_TOKEN_MIN: ${CHUNK_TOKEN_MIN:-100}
+      CHUNK_TOKEN_MAX: ${CHUNK_TOKEN_MAX:-640}
+      LLM_CONTEXT_WINDOW: ${LLM_CONTEXT_WINDOW:-8192}
+      LLM_OUTPUT_RESERVE: ${LLM_OUTPUT_RESERVE:-1024}
+      LLM_TOKEN_COUNTER: ${LLM_TOKEN_COUNTER:-auto}
+      HYBRID_DENSE_K: ${HYBRID_DENSE_K:-40}
+      HYBRID_SPARSE_K: ${HYBRID_SPARSE_K:-40}
       HYBRID_RRF_K: ${HYBRID_RRF_K:-60}
       HYBRID_DENSE_WEIGHT: ${HYBRID_DENSE_WEIGHT:-1.0}
       HYBRID_SPARSE_WEIGHT: ${HYBRID_SPARSE_WEIGHT:-1.0}
@@ -38,6 +53,20 @@ services:
       RERANKER_CANDIDATE_K: ${RERANKER_CANDIDATE_K:-20}
       RERANKER_BATCH_SIZE: ${RERANKER_BATCH_SIZE:-8}
       RERANKER_DIVERSITY_LAMBDA: ${RERANKER_DIVERSITY_LAMBDA:-0.75}
+      RERANKER_MAX_TOKENS: ${RERANKER_MAX_TOKENS:-512}
+      RERANKER_FALLBACK: ${RERANKER_FALLBACK:-none}
+      OCR_PROVIDER: ${OCR_PROVIDER:-mock}
+      OCR_LANGUAGES: ${OCR_LANGUAGES:-vi,en}
+      OCR_PDF_DPI: ${OCR_PDF_DPI:-250}
+      IMAGE_CAPTION_PROVIDER: ${IMAGE_CAPTION_PROVIDER:-mock}
+      SUPPORT_VERIFIER: ${SUPPORT_VERIFIER:-auto}
+      ANSWER_SUPPORT_POLICY: ${ANSWER_SUPPORT_POLICY:-strict}
+      GATEWAY_URL: ${GATEWAY_URL:-}
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:-}
+      LLM_HTTP_FINGERPRINT: ${LLM_HTTP_FINGERPRINT:-}
+      EMBEDDING_HTTP_FINGERPRINT: ${EMBEDDING_HTTP_FINGERPRINT:-}
+      RERANKER_HTTP_FINGERPRINT: ${RERANKER_HTTP_FINGERPRINT:-}
+      OCR_HTTP_FINGERPRINT: ${OCR_HTTP_FINGERPRINT:-}
     ports:
       - "8000:8000"
     volumes:
@@ -64,6 +93,33 @@ services:
       - ./data:/app/data
     depends_on:
       - backend
+
+  # Optional /v1 inference gateway (services/inference_gateway); start with `--profile gateway`.
+  # It refuses to start without GATEWAY_TOKEN; put a TLS proxy in front before exposing it.
+  gateway:
+    profiles: ["gateway"]
+    build:
+      context: .
+      args:
+        INSTALL_RAG: ${INSTALL_RAG:-true}
+        INSTALL_OCR: ${INSTALL_OCR:-true}
+        INSTALL_AUDIO: "false"
+        INSTALL_FRONTEND: "false"
+    command: uvicorn --factory services.inference_gateway.app:create_app_from_env --host 0.0.0.0 --port 9000
+    environment:
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:-}
+      GATEWAY_OLLAMA_URL: ${GATEWAY_OLLAMA_URL:-http://host.docker.internal:11434}
+      GATEWAY_OLLAMA_MODEL: ${GATEWAY_OLLAMA_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
+      GATEWAY_LLM_FINGERPRINT: ${GATEWAY_LLM_FINGERPRINT:-qwen3-4b-instruct-2507-q4_K_M}
+      GATEWAY_EMBEDDING_MODEL: ${GATEWAY_EMBEDDING_MODEL:-BAAI/bge-m3}
+      GATEWAY_RERANKER_MODEL: ${GATEWAY_RERANKER_MODEL:-BAAI/bge-reranker-v2-m3}
+      HF_HOME: /root/.cache/huggingface
+    ports:
+      - "9000:9000"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   qdrant:
     image: qdrant/qdrant:v1.9.2

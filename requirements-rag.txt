@@ -1,3 +1,5 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.12.0+cpu
+torch==2.12.0+cpu; python_version < "3.15"
+# 2.12.0+cpu has no Python 3.15 wheel; 2.15.0+cpu was validated on Linux/Python 3.15 (tests, BGE-M3, cross-encoder).
+torch==2.15.0+cpu; python_version >= "3.15"
 sentence-transformers>=3.0.0

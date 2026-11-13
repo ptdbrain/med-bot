@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import math
 import os
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 
@@ -10,7 +11,20 @@ class Settings:
     profile_name: str = "demo"
     project_name: str = "MedTutor Multimodal RAG Copilot"
     llm_provider: str = "mock"
-    openai_api_key: str = ""
+    openai_api_key: str = field(default="", repr=False)
+    # Hosted stages (provider "http") call the project's /v1 inference gateway; nothing is sent elsewhere.
+    # Fingerprints are declared, never inferred from responses; the token comes from the environment only.
+    gateway_url: str = ""
+    gateway_token: str = field(default="", repr=False)
+    llm_http_fingerprint: str = ""
+    embedding_http_fingerprint: str = ""
+    reranker_http_fingerprint: str = ""
+    ocr_http_fingerprint: str = ""
+    http_connect_timeout_seconds: float = 5.0
+    http_read_timeout_seconds: float = 120.0
+    http_deadline_seconds: float = 180.0
+    http_max_retries: int = 2
+    http_retry_after_cap_seconds: float = 10.0
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen3:4b-instruct-2507-q4_K_M"
     ollama_timeout_seconds: int = 180
@@ -24,7 +38,29 @@ class Settings:
     chunk_size: int = 900
     chunk_overlap: int = 120
     chunk_min_size: int = 180
-    hybrid_candidate_multiplier: int = 4
+    chunk_max_tokens: int | None = 256
+    chunk_tokenizer: str = "lexical"
+    chunk_token_encoding: str = "cl100k_base"
+    # "tokens": TokenChunker (sizes below, counted on the indexed text); "chars": the old TextChunker (rollback).
+    # Token sizes have their own names so CHUNK_SIZE=900 is never read as 900 tokens.
+    chunk_unit: str = "tokens"
+    chunk_token_target: int = 500
+    chunk_token_overlap: int = 80
+    chunk_token_min: int = 100
+    chunk_token_max: int = 640
+    # Tokens of one expanded parent: a window around the matched child (the request budget is LLM_CONTEXT_*).
+    parent_context_max_tokens: int = 1024
+    # Generator input budget = window - output reserve - margin - prompt overhead. LLM_TOKEN_COUNTER: auto (UTF-8
+    # bytes, an upper bound, for real generators; lexical approximation for the mock), bytes, lexical,
+    # tiktoken[:enc], hf:<generator tokenizer> (exact).
+    llm_context_window: int = 8192
+    llm_output_reserve: int = 1024
+    llm_context_safety_margin: int = 128
+    llm_token_counter: str = "auto"
+    contextual_indexing: bool = False
+    # Candidates per branch (spec 6.2); independent of top_k and of the reranker's candidate count.
+    hybrid_dense_k: int = 40
+    hybrid_sparse_k: int = 40
     hybrid_rrf_k: int = 60
     hybrid_dense_weight: float = 1.0
     hybrid_sparse_weight: float = 1.0
@@ -33,8 +69,32 @@ class Settings:
     reranker_candidate_k: int = 20
     reranker_batch_size: int = 8
     reranker_diversity_lambda: float = 0.75
+    # Cross-encoder pair budget (query + title + section + chunk); "none" = fail with HTTP 503 when the
+    # cross-encoder cannot score, "lexical" = rerank lexically and mark `reranker_fallback`.
+    reranker_max_tokens: int = 512
+    reranker_fallback: str = "none"
+    # What the reranker scores: "fused" = the first RERANKER_CANDIDATE_K fused results; "per_branch" = the best
+    # RERANKER_CANDIDATE_K/2 of the dense and of the sparse branch (keeps cross-language dense hits in play).
+    reranker_candidate_policy: str = "fused"
+    # Claim support (Task 13): auto = LLM judge for real generators, extractive check for the mock; none = off.
+    # strict = every claim (and the short answer) supported; lenient = none contradicted.
+    support_verifier: str = "auto"
+    answer_support_policy: str = "strict"
+    support_verifier_timeout_seconds: int = 60
+    support_max_claims: int = 8
+    # Relevance thresholds per model; provisional until selected on the dev split.
+    relevance_calibration_path: Path = Path("configs/relevance/provisional.json")
     vector_store_provider: str = "memory"
+    # Vector upsert batch size for ingest and rebuilds (all stores), and the SQLite dense store's write batch.
     dense_write_batch_size: int = 64
+    # Superseded revisions kept per document for rollback; older ones are garbage-collected.
+    index_revision_retention: int = 1
+    # Ingest jobs: one worker thread in the API process; a job's lease is renewed while it runs.
+    ingest_worker_enabled: bool = True
+    ingest_job_lease_seconds: int = 120
+    sample_data_dir: Path = Path("data/sample")
+    # Reuse OCR results of identical page images (data/indexes/ocr_cache) when a job is retried or resumed.
+    ocr_cache_enabled: bool = True
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "medtutor_chunks"
     database_url: str = "sqlite:///data/indexes/metadata.db"
@@ -52,6 +112,76 @@ class Settings:
     index_path: Path = Path("data/indexes/vector_store.json")
     dense_index_path: Path = Path("data/indexes/dense_vectors.db")
     metadata_db_path: Path = Path("data/indexes/metadata.db")
+    agent_external_ingestion_enabled: bool = False
+    agent_session_retention_seconds: int = 86400
+    agent_confirmation_ttl_seconds: int = 300
+    ocr_provider: str = "mock"
+    ocr_languages: tuple[str, ...] = ("vi", "en")
+    ocr_pdf_dpi: int = 250
+    ocr_max_pages: int = 1000
+    ocr_max_pixels: int = 25_000_000
+    ocr_min_confidence: float = 0.6
+    tesseract_cmd: str = ""
+    image_caption_provider: str = "mock"
+    # "blocks": reading order, header/footer removal, headings/lists/tables; "legacy": plain pypdf text.
+    pdf_layout: str = "blocks"
+
+    def __post_init__(self) -> None:
+        if self.chunk_max_tokens is not None and self.chunk_max_tokens <= 0:
+            raise ValueError("chunk_max_tokens must be positive or None")
+        if self.parent_context_max_tokens <= 0:
+            raise ValueError("parent_context_max_tokens must be positive")
+        if self.chunk_tokenizer not in {"lexical", "tiktoken", "embedding"}:
+            raise ValueError("chunk_tokenizer must be lexical, tiktoken or embedding")
+        if self.chunk_unit not in {"tokens", "chars"}:
+            raise ValueError("chunk_unit must be tokens or chars")
+        if not 0 < self.chunk_token_min <= self.chunk_token_target <= self.chunk_token_max:
+            raise ValueError("chunk token sizes must satisfy 0 < min <= target <= max")
+        if not 0 <= self.chunk_token_overlap < self.chunk_token_target:
+            raise ValueError("chunk_token_overlap must be within [0, chunk_token_target)")
+        if not 0 < self.ocr_pdf_dpi <= 1200:
+            raise ValueError("ocr_pdf_dpi must be within (0, 1200]")
+        if self.ocr_max_pages <= 0 or self.ocr_max_pixels <= 0:
+            raise ValueError("ocr_max_pages and ocr_max_pixels must be positive")
+        if not 0.0 <= self.ocr_min_confidence <= 1.0:
+            raise ValueError("ocr_min_confidence must be within [0, 1]")
+        if not self.ocr_languages:
+            raise ValueError("ocr_languages must not be empty")
+        if self.image_caption_provider not in {"mock", "none"}:
+            raise ValueError("image_caption_provider must be mock or none")
+        if self.pdf_layout not in {"blocks", "legacy"}:
+            raise ValueError("pdf_layout must be blocks or legacy")
+        if self.index_revision_retention < 0:
+            raise ValueError("index_revision_retention must be >= 0")
+        if self.dense_write_batch_size <= 0:
+            raise ValueError("dense_write_batch_size must be positive")
+        weights = (self.hybrid_dense_weight, self.hybrid_sparse_weight)
+        if any(not math.isfinite(weight) or weight < 0 for weight in weights) or not any(w > 0 for w in weights):
+            raise ValueError("hybrid weights must be finite, non-negative, and at least one must be positive")
+        if self.llm_context_window - self.llm_output_reserve - self.llm_context_safety_margin < 256:
+            raise ValueError("llm_context_window must leave at least 256 tokens after the output reserve and margin")
+        if self.llm_output_reserve < self.ollama_num_predict:
+            raise ValueError("llm_output_reserve must be at least ollama_num_predict")
+        if not 0 <= self.http_max_retries <= 2:
+            raise ValueError("http_max_retries must be between 0 and 2")
+        if min(self.http_connect_timeout_seconds, self.http_read_timeout_seconds, self.http_deadline_seconds) <= 0:
+            raise ValueError("HTTP timeouts and the deadline must be positive")
+        if self.support_verifier not in {"auto", "extractive", "llm", "none"}:
+            raise ValueError("support_verifier must be auto, extractive, llm or none")
+        if self.answer_support_policy not in {"strict", "lenient"}:
+            raise ValueError("answer_support_policy must be strict or lenient")
+        if self.support_verifier_timeout_seconds <= 0 or self.support_max_claims <= 0:
+            raise ValueError("support_verifier_timeout_seconds and support_max_claims must be positive")
+        if self.reranker_candidate_policy not in {"fused", "per_branch"}:
+            raise ValueError("reranker_candidate_policy must be fused or per_branch")
+        if self.reranker_fallback not in {"none", "lexical"}:
+            raise ValueError("reranker_fallback must be none or lexical")
+        if self.reranker_max_tokens < 64:
+            raise ValueError("reranker_max_tokens must be at least 64")
+        if self.hybrid_dense_k <= 0 or self.hybrid_sparse_k <= 0:
+            raise ValueError("hybrid_dense_k and hybrid_sparse_k must be positive")
+        if self.ingest_job_lease_seconds < 10:
+            raise ValueError("ingest_job_lease_seconds must be at least 10")
 
 
 _PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
@@ -61,6 +191,30 @@ _PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "embedding_provider": "lexical",
         "vector_store_provider": "memory",
         "reranker_provider": "lexical",
+        "ocr_provider": "mock",
+        "image_caption_provider": "mock",
+    },
+    # Every inference stage through the gateway; vectors in Qdrant (self-hosted next to the gateway).
+    "cloud": {
+        "llm_provider": "http",
+        "use_mock_llm": False,
+        "embedding_provider": "http",
+        "vector_store_provider": "qdrant",
+        "reranker_provider": "http",
+        "ocr_provider": "http",
+        "image_caption_provider": "none",
+        "chunk_tokenizer": "lexical",
+    },
+    # Heavy stages (generation, reranking) through the gateway; extraction, embeddings and the index stay local.
+    "hybrid": {
+        "llm_provider": "http",
+        "use_mock_llm": False,
+        "embedding_provider": "sentence-transformers",
+        "vector_store_provider": "qdrant",
+        "reranker_provider": "http",
+        "ocr_provider": "tesseract",
+        "image_caption_provider": "none",
+        "chunk_tokenizer": "embedding",
     },
     "local": {
         "llm_provider": "ollama",
@@ -68,6 +222,9 @@ _PROFILE_DEFAULTS: dict[str, dict[str, object]] = {
         "embedding_provider": "sentence-transformers",
         "vector_store_provider": "qdrant",
         "reranker_provider": "cross-encoder",
+        "ocr_provider": "tesseract",
+        "image_caption_provider": "none",
+        "chunk_tokenizer": "embedding",
     },
 }
 
@@ -88,6 +245,20 @@ _PROFILE_ENV_FIELDS = {
     "USE_MOCK_LLM": "use_mock_llm",
     "DATA_DIR": "data_dir",
     "DENSE_INDEX_PATH": "dense_index_path",
+    "OCR_PROVIDER": "ocr_provider",
+    "OCR_LANGUAGES": "ocr_languages",
+    "IMAGE_CAPTION_PROVIDER": "image_caption_provider",
+    "PDF_LAYOUT": "pdf_layout",
+    "CHUNK_UNIT": "chunk_unit",
+    "CHUNK_TOKENIZER": "chunk_tokenizer",
+    "SUPPORT_VERIFIER": "support_verifier",
+    "GATEWAY_URL": "gateway_url",
+    "GATEWAY_TOKEN": "gateway_token",
+    "LLM_HTTP_FINGERPRINT": "llm_http_fingerprint",
+    "EMBEDDING_HTTP_FINGERPRINT": "embedding_http_fingerprint",
+    "RERANKER_HTTP_FINGERPRINT": "reranker_http_fingerprint",
+    "OCR_HTTP_FINGERPRINT": "ocr_http_fingerprint",
+    "ANSWER_SUPPORT_POLICY": "answer_support_policy",
 }
 
 
@@ -100,6 +271,8 @@ def _parse_profile_value(field_name: str, value: str) -> object:
         return int(value)
     if field_name == "ollama_timeout_seconds":
         return int(value)
+    if field_name == "ocr_languages":
+        return _split_csv(value)
     return value.rstrip("/") if field_name.endswith("_url") else value
 
 
@@ -129,6 +302,20 @@ def resolve_profile(name: str, overrides: dict[str, str] | None = None) -> Setti
     return replace(_settings_from_environment(), profile_name=profile, **values)
 
 
+SECRET_FIELDS = frozenset({"gateway_token", "openai_api_key"})
+
+
+def redacted_settings(settings: Settings) -> dict:
+    """Settings for reports and logs: secrets replaced by "***" (or "" when unset), paths as strings."""
+    values = {}
+    for key, value in asdict(settings).items():
+        if key in SECRET_FIELDS:
+            values[key] = "***" if value else ""
+        else:
+            values[key] = str(value) if isinstance(value, Path) else value
+    return values
+
+
 def _bool_env(name: str, default: bool) -> bool:
     value = os.getenv(name)
     if value is None:
@@ -136,11 +323,15 @@ def _bool_env(name: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _split_csv(value: str) -> tuple[str, ...]:
+    return tuple(item.strip() for item in value.split(",") if item.strip())
+
+
 def _csv_env(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     value = os.getenv(name)
     if value is None:
         return default
-    return tuple(item.strip() for item in value.split(",") if item.strip())
+    return _split_csv(value)
 
 
 def get_settings() -> Settings:
@@ -171,7 +362,22 @@ def _settings_from_environment() -> Settings:
         chunk_size=int(os.getenv("CHUNK_SIZE", "900")),
         chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "120")),
         chunk_min_size=int(os.getenv("CHUNK_MIN_SIZE", "180")),
-        hybrid_candidate_multiplier=int(os.getenv("HYBRID_CANDIDATE_MULTIPLIER", "4")),
+        chunk_max_tokens=int(os.getenv("CHUNK_MAX_TOKENS", "256")),
+        chunk_tokenizer=os.getenv("CHUNK_TOKENIZER", "lexical"),
+        chunk_token_encoding=os.getenv("CHUNK_TOKEN_ENCODING", "cl100k_base"),
+        chunk_unit=os.getenv("CHUNK_UNIT", "tokens"),
+        chunk_token_target=int(os.getenv("CHUNK_TOKEN_TARGET", "500")),
+        chunk_token_overlap=int(os.getenv("CHUNK_TOKEN_OVERLAP", "80")),
+        chunk_token_min=int(os.getenv("CHUNK_TOKEN_MIN", "100")),
+        chunk_token_max=int(os.getenv("CHUNK_TOKEN_MAX", "640")),
+        parent_context_max_tokens=int(os.getenv("PARENT_CONTEXT_MAX_TOKENS", "1024")),
+        llm_context_window=int(os.getenv("LLM_CONTEXT_WINDOW", "8192")),
+        llm_output_reserve=int(os.getenv("LLM_OUTPUT_RESERVE", "1024")),
+        llm_context_safety_margin=int(os.getenv("LLM_CONTEXT_SAFETY_MARGIN", "128")),
+        llm_token_counter=os.getenv("LLM_TOKEN_COUNTER", "auto").strip(),
+        contextual_indexing=_bool_env("CONTEXTUAL_INDEXING", False),
+        hybrid_dense_k=int(os.getenv("HYBRID_DENSE_K", "40")),
+        hybrid_sparse_k=int(os.getenv("HYBRID_SPARSE_K", "40")),
         hybrid_rrf_k=int(os.getenv("HYBRID_RRF_K", "60")),
         hybrid_dense_weight=float(os.getenv("HYBRID_DENSE_WEIGHT", "1.0")),
         hybrid_sparse_weight=float(os.getenv("HYBRID_SPARSE_WEIGHT", "1.0")),
@@ -183,8 +389,32 @@ def _settings_from_environment() -> Settings:
         reranker_candidate_k=int(os.getenv("RERANKER_CANDIDATE_K", "20")),
         reranker_batch_size=int(os.getenv("RERANKER_BATCH_SIZE", "8")),
         reranker_diversity_lambda=float(os.getenv("RERANKER_DIVERSITY_LAMBDA", "0.75")),
+        reranker_max_tokens=int(os.getenv("RERANKER_MAX_TOKENS", "512")),
+        reranker_fallback=os.getenv("RERANKER_FALLBACK", "none").strip().lower(),
+        reranker_candidate_policy=os.getenv("RERANKER_CANDIDATE_POLICY", "fused").strip().lower(),
+        gateway_url=os.getenv("GATEWAY_URL", "").strip().rstrip("/"),
+        gateway_token=os.getenv("GATEWAY_TOKEN", ""),
+        llm_http_fingerprint=os.getenv("LLM_HTTP_FINGERPRINT", "").strip(),
+        embedding_http_fingerprint=os.getenv("EMBEDDING_HTTP_FINGERPRINT", "").strip(),
+        reranker_http_fingerprint=os.getenv("RERANKER_HTTP_FINGERPRINT", "").strip(),
+        ocr_http_fingerprint=os.getenv("OCR_HTTP_FINGERPRINT", "").strip(),
+        http_connect_timeout_seconds=float(os.getenv("HTTP_CONNECT_TIMEOUT_SECONDS", "5")),
+        http_read_timeout_seconds=float(os.getenv("HTTP_READ_TIMEOUT_SECONDS", "120")),
+        http_deadline_seconds=float(os.getenv("HTTP_DEADLINE_SECONDS", "180")),
+        http_max_retries=int(os.getenv("HTTP_MAX_RETRIES", "2")),
+        http_retry_after_cap_seconds=float(os.getenv("HTTP_RETRY_AFTER_CAP_SECONDS", "10")),
+        support_verifier=os.getenv("SUPPORT_VERIFIER", "auto").strip().lower(),
+        answer_support_policy=os.getenv("ANSWER_SUPPORT_POLICY", "strict").strip().lower(),
+        support_verifier_timeout_seconds=int(os.getenv("SUPPORT_VERIFIER_TIMEOUT_SECONDS", "60")),
+        support_max_claims=int(os.getenv("SUPPORT_MAX_CLAIMS", "8")),
+        relevance_calibration_path=Path(os.getenv("RELEVANCE_CALIBRATION", "configs/relevance/provisional.json")),
         vector_store_provider=os.getenv("VECTOR_STORE_PROVIDER", "memory"),
         dense_write_batch_size=int(os.getenv("DENSE_WRITE_BATCH_SIZE", "64")),
+        index_revision_retention=int(os.getenv("INDEX_REVISION_RETENTION", "1")),
+        ingest_worker_enabled=_bool_env("INGEST_WORKER_ENABLED", True),
+        ingest_job_lease_seconds=int(os.getenv("INGEST_JOB_LEASE_SECONDS", "120")),
+        sample_data_dir=Path(os.getenv("SAMPLE_DATA_DIR", "data/sample")),
+        ocr_cache_enabled=_bool_env("OCR_CACHE_ENABLED", True),
         qdrant_url=os.getenv("QDRANT_URL", "http://localhost:6333"),
         qdrant_collection=os.getenv("QDRANT_COLLECTION", "medtutor_chunks"),
         database_url=os.getenv("DATABASE_URL", "sqlite:///data/indexes/metadata.db"),
@@ -213,4 +443,16 @@ def _settings_from_environment() -> Settings:
             )
         ),
         metadata_db_path=data_dir / "indexes" / "metadata.db",
+        agent_external_ingestion_enabled=_bool_env("AGENT_EXTERNAL_INGESTION_ENABLED", False),
+        agent_session_retention_seconds=int(os.getenv("AGENT_SESSION_RETENTION_SECONDS", "86400")),
+        agent_confirmation_ttl_seconds=int(os.getenv("AGENT_CONFIRMATION_TTL_SECONDS", "300")),
+        ocr_provider=os.getenv("OCR_PROVIDER", "mock"),
+        ocr_languages=_csv_env("OCR_LANGUAGES", ("vi", "en")),
+        ocr_pdf_dpi=int(os.getenv("OCR_PDF_DPI", "250")),
+        ocr_max_pages=int(os.getenv("OCR_MAX_PAGES", "1000")),
+        ocr_max_pixels=int(os.getenv("OCR_MAX_PIXELS", "25000000")),
+        ocr_min_confidence=float(os.getenv("OCR_MIN_CONFIDENCE", "0.6")),
+        tesseract_cmd=os.getenv("TESSERACT_CMD", ""),
+        image_caption_provider=os.getenv("IMAGE_CAPTION_PROVIDER", "mock"),
+        pdf_layout=os.getenv("PDF_LAYOUT", "blocks"),
     )
