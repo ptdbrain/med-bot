@@ -17,5 +17,18 @@ def create_llm(settings: Settings) -> LLMProvider:
             timeout_seconds=settings.ollama_timeout_seconds,
             think=settings.ollama_think,
             num_predict=settings.ollama_num_predict,
+            num_ctx=settings.llm_context_window,
         )
-    raise ValueError(f"LLM_PROVIDER='{settings.llm_provider}' không hợp lệ. " "Hỗ trợ: mock, ollama.")
+    if provider == "http":
+        from app.llm.http_llm import HttpLLM
+        from app.providers.http_transport import HttpTransport
+
+        transport = HttpTransport.from_settings(settings, stage="llm")
+        if not settings.llm_http_fingerprint:
+            raise ValueError("LLM_HTTP_FINGERPRINT is required for LLM_PROVIDER=http (declare the hosted model).")
+        return HttpLLM(
+            transport,
+            model_fingerprint=settings.llm_http_fingerprint,
+            max_output_tokens=settings.llm_output_reserve,
+        )
+    raise ValueError(f"LLM_PROVIDER='{settings.llm_provider}' không hợp lệ. " "Hỗ trợ: mock, ollama, http.")

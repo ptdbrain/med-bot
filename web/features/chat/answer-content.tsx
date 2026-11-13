@@ -11,14 +11,22 @@ export function prepareAnswerMarkdown(answer: string): string {
 export function AnswerContent({
   answer,
   sourceCount,
+  sourceIds,
   activeSourceIndex,
   onCitationSelect,
 }: {
   answer: string;
   sourceCount: number;
+  /** Packed source id of each listed source; [n] in the answer refers to these ids, not list positions. */
+  sourceIds?: Array<number | null | undefined>;
   activeSourceIndex: number;
   onCitationSelect: (index: number) => void;
 }) {
+  const indexOf = (sourceNumber: number) =>
+    sourceIds && sourceIds.some((id) => typeof id === "number")
+      ? sourceIds.indexOf(sourceNumber)
+      : sourceNumber - 1;
+
   return (
     <div className="answer-content">
       <ReactMarkdown
@@ -27,7 +35,7 @@ export function AnswerContent({
           a: ({ href, children }) => {
             if (href?.startsWith("citation:")) {
               const sourceNumber = Number(href.split(":")[1]);
-              const sourceIndex = sourceNumber - 1;
+              const sourceIndex = indexOf(sourceNumber);
               const missing =
                 !Number.isInteger(sourceIndex) ||
                 sourceIndex < 0 ||

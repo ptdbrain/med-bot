@@ -363,6 +363,7 @@ export function ChatWorkspace() {
                     <AnswerContent
                       answer={message.content}
                       sourceCount={message.sources.length}
+                      sourceIds={message.sources.map((source) => source.source_id)}
                       activeSourceIndex={
                         inspectedMessage?.id === message.id
                           ? activeSourceIndex

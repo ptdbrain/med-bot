@@ -10,10 +10,15 @@ import {
 } from "lucide-react";
 
 import type { ChatSource } from "@/lib/api/chat";
+import { rawDocumentUrl } from "@/lib/api/documents";
 
 function sourceLocation(source: ChatSource) {
+  const printed =
+    source.page_label && source.page_label !== String(source.page_number)
+      ? ` (số in ${source.page_label})`
+      : "";
   const parts = [
-    source.page_number ? `Trang ${source.page_number}` : null,
+    source.page_number ? `Trang ${source.page_number}${printed}` : null,
     source.section_title,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "Không có thông tin vị trí";
@@ -136,7 +141,7 @@ export function EvidenceInspector({
             </blockquote>
           </section>
 
-          {canOpen && (
+          {canOpen ? (
             <a
               className="button evidence-open"
               href={source.source_path}
@@ -146,6 +151,23 @@ export function EvidenceInspector({
               <ExternalLink size={15} aria-hidden="true" />
               Mở tài liệu gốc
             </a>
+          ) : (
+            source.doc_id && (
+              <a
+                className="button evidence-open"
+                href={rawDocumentUrl(
+                  source.doc_id,
+                  source.source_type === "pdf" ? source.page_number : null,
+                )}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <ExternalLink size={15} aria-hidden="true" />
+                {source.source_type === "pdf" && source.page_number
+                  ? `Mở trang ${source.page_number} trong PDF`
+                  : "Mở tệp gốc"}
+              </a>
+            )
           )}
         </div>
       )}

@@ -12,10 +12,12 @@ from app.rag.multi_query_rag import MultiQueryRAG
 from app.rag.parent_child_rag import ParentChildRAG
 from app.rag.rerank_rag import RerankRAG
 from app.rag.service import RAGService
+from app.retrieval.metadata_store import SQLiteMetadataStore
 from app.retrieval.reranker import CrossEncoderReranker, LexicalReranker
 from app.safety.medical_guardrails import MedicalGuardrails
 from app.safety.policy import MEDICAL_DISCLAIMER
-from app.schemas.document import Chunk, ChunkMetadata, SearchResult
+from app.schemas.document import Chunk, ChunkMetadata, Document, SearchResult
+from tests.rag_helpers import publish_chunks
 
 
 def _chunk(
@@ -121,6 +123,24 @@ class FakeParentStore:
 
 
 class AdvancedRagTests(unittest.TestCase):
+    def test_parent_child_preserves_cross_language_evidence_for_generation(self) -> None:
+        question = "Chất xúc tác sinh học là gì?"
+        child = _chunk("enzyme", "Enzymes lower activation energy.", section="Biochemistry")
+        child.metadata.title = "Biochemistry"
+        child.metadata.source_path = "data/raw/book.md"
+        result = SearchResult(child, 0.82, {"semantic_score": 0.82, "dense_rank": 1.0})
+        llm = RecordingLLM()
+        with tempfile.TemporaryDirectory() as tmp:
+            store = SQLiteMetadataStore(Path(tmp) / "metadata.db")
+            publish_chunks(store, Document("stroke", "Biochemistry", "data/raw/book.md", "md", child.text), [child])
+            rag = ParentChildRAG(RecordingRetriever({question: [result]}), store, llm, MedicalGuardrails())
+            output = rag.answer(question, top_k=1)
+
+        self.assertEqual(len(output.results), 1)
+        self.assertIn("[1]", output.answer)
+        self.assertIn(MEDICAL_DISCLAIMER, output.answer)
+        self.assertEqual(output.results[0].signals["semantic_score"], 0.82)
+
     def setUp(self) -> None:
         self.guardrails = MedicalGuardrails()
         self.first = SearchResult(_chunk("stroke-1", "FAST gồm Face và Arm."), 0.8)
@@ -454,8 +474,196 @@ class AdvancedRagTests(unittest.TestCase):
         )
 
         self.assertEqual(reranked[0].chunk.chunk_id, "stroke-2")
-        self.assertGreater(reranked[0].signals["semantic_score"], 0.9)
+        # The cross-encoder adds its own normalized score; the dense cosine (`semantic_score`) is not overwritten.
+        self.assertGreater(reranked[0].signals["reranker_score"], 0.9)
+        self.assertNotIn("semantic_score", reranked[0].signals)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _scoring_reranker(scores: dict[str, float]):
+    class ScoringReranker:
+        def score(self, query, results):
+            rescored = [
+                SearchResult(
+                    result.chunk,
+                    scores[result.chunk.chunk_id],
+                    {**result.signals, "reranker_score": scores[result.chunk.chunk_id]},
+                )
+                for result in results
+            ]
+            return sorted(rescored, key=lambda item: item.score, reverse=True)
+
+        def rerank(self, query, results, top_k=5):  # pragma: no cover - the RAG uses score()
+            raise AssertionError("rerank() must not run before the relevance filter")
+
+    return ScoringReranker()
+
+
+def test_rerank_filters_relevance_before_diversity_and_never_calls_the_llm_without_evidence():
+    from app.rag.rerank_rag import RerankRAG
+
+    irrelevant = SearchResult(_chunk("bones", "Bones provide structural support."), 0.9)
+    first = SearchResult(_chunk("enzyme-1", "Enzyme activity depends on pH and temperature."), 0.8)
+    duplicate = SearchResult(_chunk("enzyme-2", "Enzyme activity depends on pH and temperature."), 0.7)
+    other = SearchResult(_chunk("enzyme-3", "Competitive inhibitors raise the apparent Km of an enzyme."), 0.6)
+    retriever = RecordingRetriever({"enzyme activity": [irrelevant, first, duplicate, other]})
+    reranker = _scoring_reranker({"bones": 0.05, "enzyme-1": 0.95, "enzyme-2": 0.94, "enzyme-3": 0.7})
+    llm = RecordingLLM()
+    rag = RerankRAG(retriever, reranker, llm, MedicalGuardrails())
+
+    results = rag.retrieve("enzyme activity", top_k=2)
+
+    assert [result.chunk.chunk_id for result in results] == ["enzyme-1", "enzyme-3"]
+    duplicates = results[0].chunk.metadata.extra["duplicate_sources"]
+    assert [item["chunk_id"] for item in duplicates] == ["enzyme-2"]
+    assert "duplicate_sources" not in first.chunk.metadata.extra  # shared snapshot chunks are not mutated
+
+    empty = RerankRAG(
+        RecordingRetriever({"insulin": [irrelevant]}), _scoring_reranker({"bones": 0.03}), llm, MedicalGuardrails()
+    ).answer("insulin", top_k=2)
+    assert empty.results == [] and llm.calls == []
+    assert INSUFFICIENT_CONTEXT_MESSAGE in empty.answer
+
+
+def test_rerank_handles_zero_top_k_and_no_candidates():
+    from app.rag.rerank_rag import RerankRAG
+
+    rag = RerankRAG(RecordingRetriever({}), _scoring_reranker({}), RecordingLLM(), MedicalGuardrails())
+
+    assert rag.retrieve("enzyme", top_k=0) == []
+    assert rag.retrieve("enzyme", top_k=3) == []
+
+
+def test_retrieve_api_explains_relevance_decisions(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from tests.rag_helpers import index_settings
+
+    client = TestClient(create_app(index_settings(tmp_path, ingest_worker_enabled=False)))
+    client.post(
+        "/ingest/file", files={"file": ("a.md", b"# Hemoglobin\n\nHemoglobin carries oxygen.", "text/markdown")}
+    )
+    client.post(
+        "/ingest/file", files={"file": ("b.md", b"# Bones\n\nBones provide structural support.", "text/markdown")}
+    )
+
+    payload = client.get("/retrieve", params={"query": "Hemoglobin carries oxygen", "rag_mode": "hybrid"}).json()
+
+    decisions = {item["chunk_id"]: item["relevance"] for item in payload["results"]}
+    assert all(set(decision) == {"accepted", "reasons", "scores"} for decision in decisions.values())
+    assert any(decision["accepted"] for decision in decisions.values())
+    assert payload["relevance"]["calibration_status"] == "provisional"
+
+
+# --- Task 11: query expansion, comparison coverage, corrective rewrite ----------------------------------------
+
+
+def test_expander_keeps_the_original_and_splits_comparisons_into_verbatim_sides():
+    from app.retrieval.query_transform import QueryExpander
+
+    expander = QueryExpander()
+    question = "So sánh dấu hiệu đột quỵ FAST và nguy cơ tim mạch của tăng huyết áp"
+
+    assert expander.expand(question) == [
+        question,
+        "dấu hiệu đột quỵ FAST",
+        "nguy cơ tim mạch của tăng huyết áp",
+    ]
+    assert expander.expand("Hemoglobin là gì?") == ["Hemoglobin là gì?"]
+    assert expander.expand("Phân biệt insulin nhanh với insulin không tác dụng kéo dài") == [
+        "Phân biệt insulin nhanh với insulin không tác dụng kéo dài",
+        "insulin nhanh",
+        "insulin không tác dụng kéo dài",
+    ]
+    many = expander.expand("HbA1c là gì? Na+ bình thường bao nhiêu? IL-6 tăng khi nào? Kali 3,5 mmol/L có thấp không?")
+    assert len(many) == 4 and many[1] == "HbA1c là gì?"
+    assert expander.expand("Compare insulin and glucagon") == ["Compare insulin and glucagon", "insulin", "glucagon"]
+    assert expander.expand("   ") == []
+
+
+def test_multi_query_comparison_cites_evidence_for_both_sides(tmp_path):
+    from tests.rag_helpers import index_settings
+
+    service = RAGService(index_settings(tmp_path))
+    for index in range(4):
+        service.ingest_file(
+            f"fast{index}.md",
+            f"# FAST {index}\n\nDấu hiệu đột quỵ FAST gồm méo miệng, yếu tay, nói khó ({index}).".encode(),
+        )
+    service.ingest_file("htn.md", "# Tăng huyết áp\n\nTăng huyết áp làm tăng nguy cơ tim mạch.".encode())
+
+    result = service.chat(
+        "So sánh dấu hiệu đột quỵ FAST và nguy cơ tim mạch của tăng huyết áp", rag_mode="multi_query", top_k=3
+    )
+
+    sources = {source["title"] for source in result.sources}
+    assert "htn" in sources and any(title.startswith("fast") for title in sources)
+
+
+def test_corrective_rewrite_keeps_entities_numbers_and_negation():
+    from app.retrieval.query_transform import RuleBasedQueryTransformer
+
+    transformer = RuleBasedQueryTransformer()
+
+    assert transformer.rewrite("Cho tôi hỏi HbA1c không tăng nghĩa là gì?") == "HbA1c không tăng"
+    assert transformer.rewrite("Kali 3,5 mmol/L có thấp không?") == "Kali 3,5 mmol/L thấp không"
+    assert transformer.rewrite("insulin glucagon") == ""  # nothing to drop: no retry
+
+
+def test_corrective_retrieves_at_most_twice():
+    from app.rag.corrective_rag import CorrectiveRAG
+
+    retriever = RecordingRetriever({})
+    rag = CorrectiveRAG(retriever, FakeTransformer([], rewritten="FAST đột quỵ"), RecordingLLM(), MedicalGuardrails())
+
+    rag.answer("Cho tôi biết FAST?", top_k=2)
+
+    assert len(retriever.calls) <= rag.max_retrievals == 2
+
+
+def test_expander_recognizes_comparisons_written_without_diacritics():
+    from app.retrieval.query_transform import QueryExpander
+
+    question = "So sanh dau hieu dot quy FAST va nguy co tim mach cua tang huyet ap."
+
+    assert QueryExpander().expand(question) == [
+        question,
+        "dau hieu dot quy FAST",
+        "nguy co tim mach cua tang huyet ap",
+    ]
+    assert QueryExpander().expand("Sự khác biệt giữa insulin và glucagon?")[1:] == ["insulin", "glucagon"]
+
+
+def test_per_branch_candidates_let_the_reranker_see_each_branchs_best_hit():
+    """A cross-language hit ranked first by dense only must reach the reranker even when same-language
+    lexical matches (counted by both branches) fill the fused top of the list."""
+    from app.rag.rerank_rag import RerankRAG
+    from app.retrieval.reranker import LexicalReranker
+    from app.safety.medical_guardrails import MedicalGuardrails
+    from tests.rag_helpers import make_result
+
+    fused = [
+        make_result(f"en{i}", f"english {i}", signals={"dense_rank": float(i + 1), "sparse_rank": float(i)})
+        for i in range(1, 30)
+    ]
+    cross_language = make_result("vi1", "tiếng Việt", signals={"dense_rank": 1.0})
+    fused.insert(25, cross_language)  # fused rank 26: outside a fused top-20 cut
+
+    class Retriever:
+        def retrieve_candidates(self, question):
+            return list(fused)
+
+    fused_policy = RerankRAG(Retriever(), LexicalReranker(), None, MedicalGuardrails(), candidate_k=20)
+    per_branch = RerankRAG(
+        Retriever(), LexicalReranker(), None, MedicalGuardrails(), candidate_k=20, candidate_policy="per_branch"
+    )
+
+    assert "vi1" not in [r.chunk.chunk_id for r in fused_policy.candidates("q", top_k=5)]
+    chosen = [r.chunk.chunk_id for r in per_branch.candidates("q", top_k=5)]
+    assert "vi1" in chosen and len(chosen) <= 20
+    # Fused order is kept among the chosen candidates.
+    assert chosen.index("en1") < chosen.index("vi1")

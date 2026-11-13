@@ -1,0 +1,17 @@
+{
+  "calibration_status": "provisional",
+  "note": "Design defaults, not calibrated. Task 15 selects thresholds on the dev split of the labelled benchmark; never tune on test. reranker_* apply to the normalized cross-encoder logit (sigmoid applied once), not a calibrated probability.",
+  "missing_score_policy": "lexical",
+  "default": {
+    "reranker_accept": 0.5,
+    "reranker_reject": 0.12,
+    "dense_accept": 0.45,
+    "lexical_min_coverage": 0.5
+  },
+  "rerankers": {
+    "BAAI/bge-reranker-v2-m3": {"accept": 0.5, "reject": 0.12}
+  },
+  "embeddings": {
+    "sentence-transformers:BAAI/bge-m3:normalized": {"accept": 0.45}
+  }
+}

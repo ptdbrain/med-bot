@@ -18,6 +18,13 @@ export interface ChatSource {
   page_number: number | null;
   section_title: string | null;
   excerpt?: string;
+  /** Added with versioned ingest; older backends omit them. */
+  doc_id?: string | null;
+  page_label?: string | null;
+  /** The [n] this source has in the answer (packed id; cited sources only). */
+  source_id?: number | null;
+  revision_id?: string | null;
+  quote?: string | null;
 }
 
 interface RetrievedChunk {

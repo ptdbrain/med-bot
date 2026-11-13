@@ -3,66 +3,79 @@ from __future__ import annotations
 import math
 from collections import Counter
 
-from app.retrieval.vector_store import chunk_search_text, tokenize
+from app.retrieval.query_normalizer import sparse_tokens
+from app.retrieval.vector_store import chunk_search_text
 from app.schemas.document import Chunk, SearchResult
 
 
 class BM25Store:
-    """Small dependency-free Okapi BM25 store for hybrid retrieval."""
+    """Okapi BM25 with statistics built once and inverted postings.
+
+    Term frequencies, document lengths, document frequencies and the average length are kept up to date as chunks
+    are added, so a search only scores the documents that contain a query term. Terms come from
+    `query_normalizer.sparse_tokens` (folded words plus entity tokens) for documents and queries alike.
+    `ActiveBM25Store` builds one store per published corpus epoch.
+    """
 
     def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
         self.k1 = k1
         self.b = b
-        self._chunks: list[Chunk] = []
-        self._tokens: dict[str, list[str]] = {}
+        self._reset()
+
+    def _reset(self) -> None:
+        self._chunks: dict[str, Chunk] = {}
+        self._order: dict[str, int] = {}
+        self._frequencies: dict[str, Counter[str]] = {}
+        self._lengths: dict[str, int] = {}
+        self._postings: dict[str, list[str]] = {}
+        self._total_length = 0
 
     def add_chunks(self, chunks: list[Chunk]) -> None:
-        known = {chunk.chunk_id for chunk in self._chunks}
         for chunk in chunks:
-            if chunk.chunk_id in known:
+            if chunk.chunk_id in self._chunks:
                 continue
-            self._chunks.append(chunk)
-            self._tokens[chunk.chunk_id] = tokenize(chunk_search_text(chunk))
-            known.add(chunk.chunk_id)
+            tokens = sparse_tokens(chunk_search_text(chunk))
+            frequencies = Counter(tokens)
+            self._chunks[chunk.chunk_id] = chunk
+            self._order[chunk.chunk_id] = len(self._order)
+            self._frequencies[chunk.chunk_id] = frequencies
+            self._lengths[chunk.chunk_id] = len(tokens)
+            self._total_length += len(tokens)
+            for term in frequencies:
+                self._postings.setdefault(term, []).append(chunk.chunk_id)
 
     def replace_chunks(self, chunks: list[Chunk]) -> None:
-        self._chunks = []
-        self._tokens = {}
+        self._reset()
         self.add_chunks(chunks)
 
+    def _candidates(self, terms: set[str]) -> set[str]:
+        return {chunk_id for term in terms for chunk_id in self._postings.get(term, ())}
+
+    def scored_documents(self, query: str) -> int:
+        """How many documents a search for `query` scores (only those containing a query term)."""
+        return len(self._candidates(set(sparse_tokens(query))))
+
     def search(self, query: str, top_k: int = 5) -> list[SearchResult]:
-        query_terms = set(tokenize(query))
-        if not query_terms or not self._chunks:
+        terms = set(sparse_tokens(query))
+        if not terms or not self._chunks or top_k <= 0:
             return []
-
-        document_frequency: Counter[str] = Counter()
-        lengths: list[int] = []
-        for chunk in self._chunks:
-            tokens = self._tokens[chunk.chunk_id]
-            document_frequency.update(set(tokens))
-            lengths.append(len(tokens))
-
-        total_documents = len(self._chunks)
-        average_length = sum(lengths) / max(1, total_documents)
+        total = len(self._chunks)
+        average = self._total_length / total or 1.0
+        idf = {
+            term: math.log(1 + (total - len(self._postings[term]) + 0.5) / (len(self._postings[term]) + 0.5))
+            for term in terms
+            if term in self._postings
+        }
         scored: list[SearchResult] = []
-        for chunk in self._chunks:
-            tokens = self._tokens[chunk.chunk_id]
-            counts = Counter(tokens)
-            document_length = len(tokens)
+        for chunk_id in sorted(self._candidates(terms), key=self._order.__getitem__):
+            frequencies = self._frequencies[chunk_id]
+            normalization = self.k1 * (1 - self.b + self.b * self._lengths[chunk_id] / average)
             score = 0.0
-            for term in query_terms:
-                term_frequency = counts.get(term, 0)
-                if term_frequency == 0:
-                    continue
-                doc_frequency = document_frequency[term]
-                inverse_document_frequency = math.log(
-                    1 + (total_documents - doc_frequency + 0.5) / (doc_frequency + 0.5)
-                )
-                length_normalization = self.k1 * (1 - self.b + self.b * document_length / max(1.0, average_length))
-                score += inverse_document_frequency * (
-                    term_frequency * (self.k1 + 1) / (term_frequency + length_normalization)
-                )
+            for term, weight in idf.items():
+                frequency = frequencies.get(term, 0)
+                if frequency:
+                    score += weight * frequency * (self.k1 + 1) / (frequency + normalization)
             if score > 0:
-                scored.append(SearchResult(chunk=chunk, score=round(score, 6)))
+                scored.append(SearchResult(chunk=self._chunks[chunk_id], score=round(score, 6)))
         scored.sort(key=lambda item: item.score, reverse=True)
         return scored[:top_k]

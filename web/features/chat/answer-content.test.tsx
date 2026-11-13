@@ -41,4 +41,20 @@ describe("answer citations", () => {
       screen.getByRole("button", { name: "Không tìm thấy nguồn 2" }),
     ).toBeDisabled();
   });
+
+  it("maps citation numbers to sources by their packed source id", () => {
+    const onCitationSelect = vi.fn();
+    render(
+      <AnswerContent
+        answer="Ý thứ nhất [1]. Ý thứ hai [3]."
+        sourceCount={2}
+        sourceIds={[1, 3]}
+        activeSourceIndex={-1}
+        onCitationSelect={onCitationSelect}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Xem nguồn 3" }));
+    expect(onCitationSelect).toHaveBeenCalledWith(1);
+  });
 });

@@ -17,6 +17,13 @@ class Source(BaseModel):
     score: float
     page_number: int | None = None
     section_title: str | None = None
+    # Added for the evidence view: open the cited document (GET /documents/{doc_id}/raw) at its printed page label.
+    doc_id: str | None = None
+    page_label: str | None = None
+    # Citation number in the answer ([n]), the revision cited, and the text actually given to the model.
+    source_id: int | None = None
+    revision_id: str | None = None
+    quote: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -25,3 +32,6 @@ class ChatResponse(BaseModel):
     retrieved_chunks: list[dict] = Field(default_factory=list)
     mode_used: str = "naive"
     safety_warning: str | None = None
+    context: dict | None = None
+    # Answer gate result: {status: valid|repaired|failed, errors, attempts, trace_id}.
+    validation: dict | None = None

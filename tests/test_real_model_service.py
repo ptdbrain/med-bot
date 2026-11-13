@@ -11,8 +11,13 @@ from app.rag.service import RAGService
 from app.retrieval.factory import create_vector_store
 from app.retrieval.metadata_store import SQLiteMetadataStore
 from app.retrieval.vector_store import InMemoryVectorStore
-from app.schemas.document import Chunk, ChunkMetadata
+from app.schemas.document import Chunk, ChunkMetadata, Document
 from scripts.reindex_vectors import reindex_chunks
+from tests.rag_helpers import publish_chunks
+
+
+def _document() -> Document:
+    return Document("blood", "Xét nghiệm máu", "blood.md", "md", "Hemoglobin vận chuyển oxy trong hồng cầu.")
 
 
 def _chunk() -> Chunk:
@@ -58,7 +63,7 @@ class RealModelServiceTests(unittest.TestCase):
     def test_metadata_store_lists_persisted_chunks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             store = SQLiteMetadataStore(Path(tmp) / "metadata.db")
-            store.upsert_chunks([_chunk()])
+            publish_chunks(store, _document(), [_chunk()])
 
             chunks = store.list_chunks()
 
@@ -113,7 +118,7 @@ class RealModelServiceTests(unittest.TestCase):
                 metadata_db_path=root / "indexes" / "metadata.db",
             )
             metadata = SQLiteMetadataStore(settings.metadata_db_path)
-            metadata.upsert_chunks([_chunk()])
+            publish_chunks(metadata, _document(), [_chunk()])
 
             service = RAGService(settings)
             results = service.bm25_store.search("hemoglobin oxy", top_k=1)

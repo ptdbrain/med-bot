@@ -84,6 +84,26 @@ def test_health_reports_active_rag_providers_and_vector_count(tmp_path):
     assert payload["embedding_provider"] == "lexical"
     assert payload["vector_store_provider"] == "memory"
     assert payload["reranker_provider"] == "lexical"
+    assert payload["index_generation"] == 1
+    assert payload["index_embedding"] == "lexical-bow-v1"
+
+
+def test_health_stays_up_when_the_vector_store_cannot_count(tmp_path):
+    from app.retrieval.vector_store import InMemoryVectorStore
+
+    class OfflineCount(InMemoryVectorStore):
+        @property
+        def count(self) -> int:
+            raise RuntimeError("Qdrant count points failed: connection refused")
+
+    app = create_app(_test_settings(tmp_path))
+    service = app.state.rag_service
+    service.vector_store.store = OfflineCount()
+
+    response = TestClient(app).get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["vectors_indexed"] is None
 
 
 def test_ready_returns_503_when_required_runtime_component_is_missing(tmp_path):
