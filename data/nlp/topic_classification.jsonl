@@ -1,0 +1,30 @@
+{"id": "topic-001", "text": "Cấu hình máy chủ và API; phiên bản nhóm 0", "label": "technical", "group_id": "technical-template-0", "source": "synthetic", "synthetic": true}
+{"id": "topic-002", "text": "Lỗi truy vấn cơ sở dữ liệu; phiên bản nhóm 0", "label": "technical", "group_id": "technical-template-1", "source": "synthetic", "synthetic": true}
+{"id": "topic-003", "text": "Hướng dẫn triển khai dịch vụ; phiên bản nhóm 0", "label": "technical", "group_id": "technical-template-2", "source": "synthetic", "synthetic": true}
+{"id": "topic-004", "text": "Cấu hình máy chủ và API; phiên bản nhóm 1", "label": "technical", "group_id": "technical-template-3", "source": "synthetic", "synthetic": true}
+{"id": "topic-005", "text": "Lỗi truy vấn cơ sở dữ liệu; phiên bản nhóm 1", "label": "technical", "group_id": "technical-template-4", "source": "synthetic", "synthetic": true}
+{"id": "topic-006", "text": "Hướng dẫn triển khai dịch vụ; phiên bản nhóm 1", "label": "technical", "group_id": "technical-template-5", "source": "synthetic", "synthetic": true}
+{"id": "topic-007", "text": "Cấu hình máy chủ và API; phiên bản nhóm 2", "label": "technical", "group_id": "technical-template-6", "source": "synthetic", "synthetic": true}
+{"id": "topic-008", "text": "Lỗi truy vấn cơ sở dữ liệu; phiên bản nhóm 2", "label": "technical", "group_id": "technical-template-7", "source": "synthetic", "synthetic": true}
+{"id": "topic-009", "text": "Hướng dẫn triển khai dịch vụ; phiên bản nhóm 2", "label": "technical", "group_id": "technical-template-8", "source": "synthetic", "synthetic": true}
+{"id": "topic-010", "text": "Cấu hình máy chủ và API; phiên bản nhóm 3", "label": "technical", "group_id": "technical-template-9", "source": "synthetic", "synthetic": true}
+{"id": "topic-011", "text": "Giải thích bài học theo từng bước; phiên bản nhóm 0", "label": "learning_support", "group_id": "learning_support-template-0", "source": "synthetic", "synthetic": true}
+{"id": "topic-012", "text": "Ví dụ ôn tập dễ hiểu; phiên bản nhóm 0", "label": "learning_support", "group_id": "learning_support-template-1", "source": "synthetic", "synthetic": true}
+{"id": "topic-013", "text": "Tài liệu giúp ghi nhớ khái niệm; phiên bản nhóm 0", "label": "learning_support", "group_id": "learning_support-template-2", "source": "synthetic", "synthetic": true}
+{"id": "topic-014", "text": "Giải thích bài học theo từng bước; phiên bản nhóm 1", "label": "learning_support", "group_id": "learning_support-template-3", "source": "synthetic", "synthetic": true}
+{"id": "topic-015", "text": "Ví dụ ôn tập dễ hiểu; phiên bản nhóm 1", "label": "learning_support", "group_id": "learning_support-template-4", "source": "synthetic", "synthetic": true}
+{"id": "topic-016", "text": "Tài liệu giúp ghi nhớ khái niệm; phiên bản nhóm 1", "label": "learning_support", "group_id": "learning_support-template-5", "source": "synthetic", "synthetic": true}
+{"id": "topic-017", "text": "Giải thích bài học theo từng bước; phiên bản nhóm 2", "label": "learning_support", "group_id": "learning_support-template-6", "source": "synthetic", "synthetic": true}
+{"id": "topic-018", "text": "Ví dụ ôn tập dễ hiểu; phiên bản nhóm 2", "label": "learning_support", "group_id": "learning_support-template-7", "source": "synthetic", "synthetic": true}
+{"id": "topic-019", "text": "Tài liệu giúp ghi nhớ khái niệm; phiên bản nhóm 2", "label": "learning_support", "group_id": "learning_support-template-8", "source": "synthetic", "synthetic": true}
+{"id": "topic-020", "text": "Giải thích bài học theo từng bước; phiên bản nhóm 3", "label": "learning_support", "group_id": "learning_support-template-9", "source": "synthetic", "synthetic": true}
+{"id": "topic-021", "text": "Lịch học và đăng ký môn; phiên bản nhóm 0", "label": "administration", "group_id": "administration-template-0", "source": "synthetic", "synthetic": true}
+{"id": "topic-022", "text": "Thông tin học phí khóa học; phiên bản nhóm 0", "label": "administration", "group_id": "administration-template-1", "source": "synthetic", "synthetic": true}
+{"id": "topic-023", "text": "Quy định nộp bài; phiên bản nhóm 0", "label": "administration", "group_id": "administration-template-2", "source": "synthetic", "synthetic": true}
+{"id": "topic-024", "text": "Lịch học và đăng ký môn; phiên bản nhóm 1", "label": "administration", "group_id": "administration-template-3", "source": "synthetic", "synthetic": true}
+{"id": "topic-025", "text": "Thông tin học phí khóa học; phiên bản nhóm 1", "label": "administration", "group_id": "administration-template-4", "source": "synthetic", "synthetic": true}
+{"id": "topic-026", "text": "Quy định nộp bài; phiên bản nhóm 1", "label": "administration", "group_id": "administration-template-5", "source": "synthetic", "synthetic": true}
+{"id": "topic-027", "text": "Lịch học và đăng ký môn; phiên bản nhóm 2", "label": "administration", "group_id": "administration-template-6", "source": "synthetic", "synthetic": true}
+{"id": "topic-028", "text": "Thông tin học phí khóa học; phiên bản nhóm 2", "label": "administration", "group_id": "administration-template-7", "source": "synthetic", "synthetic": true}
+{"id": "topic-029", "text": "Quy định nộp bài; phiên bản nhóm 2", "label": "administration", "group_id": "administration-template-8", "source": "synthetic", "synthetic": true}
+{"id": "topic-030", "text": "Lịch học và đăng ký môn; phiên bản nhóm 3", "label": "administration", "group_id": "administration-template-9", "source": "synthetic", "synthetic": true}

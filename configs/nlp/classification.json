@@ -1,0 +1,1 @@
+{"classifier":"logistic_regression","analyzer":"word","ngram_range":[1,2],"seed":42}

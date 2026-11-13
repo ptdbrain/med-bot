@@ -1,0 +1,38 @@
+{
+  "train": [
+    "topic-020",
+    "topic-015",
+    "topic-011",
+    "topic-027",
+    "topic-023",
+    "topic-007",
+    "topic-006",
+    "topic-013",
+    "topic-012",
+    "topic-016",
+    "topic-010",
+    "topic-026",
+    "topic-030",
+    "topic-022",
+    "topic-017",
+    "topic-028",
+    "topic-002",
+    "topic-019",
+    "topic-018",
+    "topic-005",
+    "topic-008",
+    "topic-001"
+  ],
+  "validation": [
+    "topic-014",
+    "topic-003",
+    "topic-029",
+    "topic-025",
+    "topic-009",
+    "topic-004"
+  ],
+  "test": [
+    "topic-024",
+    "topic-021"
+  ]
+}
