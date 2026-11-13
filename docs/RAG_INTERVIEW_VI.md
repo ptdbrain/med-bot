@@ -120,9 +120,19 @@ PDF khong can chuyen thanh Word hay CSV. Pipeline xu ly theo cac buoc:
 ```
 
 Text va metadata duoc luu trong SQLite. Chuoi
-`title + section_title + chunk_text` duoc embedding thanh vector. Neu PDF scan
-khong co text layer, can them OCR provider; khong nen coi ket qua extract rong
-la mot tai lieu da ingest thanh cong.
+`title + section_title + chunk_text` duoc embedding thanh vector.
+
+Tung trang PDF duoc phan loai text/scan/mixed/blank. Trang scan hoac mixed duoc
+render va gui qua OCR adapter (Tesseract hoac PaddleOCR; mock OCR khong bao gio
+duoc index lam noi dung PDF). Layout duoc khoi phuc: bo header/footer lap lai,
+thu tu doc nhieu cot, bang, heading, list. Moi trang co extraction report
+(phuong phap, do tin cay OCR, so trang in). Trang khong doc duoc dua job vao
+`needs_review` thay vi im lang bo qua. Luu y: trong moi truong kiem thu hien tai
+OCR that (Tesseract binary) chua duoc cai, nen chat luong OCR chua duoc do.
+
+Ingest chay qua job co tien do (`queued -> extracting -> chunking -> embedding ->
+publishing`). Moi lan ingest lai tao mot revision bat bien; con tro active doi
+bang compare-and-swap trong mot transaction, revision cu giu lai de rollback.
 
 ## 5. Chunking nang cao
 
@@ -212,47 +222,46 @@ va chap nhan result khi co topic anchor lexical hoac semantic score vuot
 threshold. Khong co result dat gate thi he thong tra ve thong bao thieu du lieu
 va khong tao citation.
 
+Sau generation, moi mode di qua cung mot answer service:
+
+1. Model tra ve ban nhap co cau truc (cau tra loi ngan + cac nhan dinh kem
+   citation ID); voi Ollama dung JSON schema.
+2. Kiem tra: chi duoc trich dan ID cua nguon da dua vao context, phai co it
+   nhat mot citation, khong rong/bi cat/chi co reasoning/JSON hong, khong co chi
+   dan dieu tri ca nhan ("ban nen uong...").
+3. Kiem chung tung nhan dinh voi chinh cac nguon no trich dan (offline:
+   extractive verifier; voi Ollama: LLM judge co JSON schema). `unknown` khong
+   bao gio duoc tinh la duoc ho tro.
+4. Mot lan sua chung cho dinh dang/citation/ho tro (bo nhan dinh sai hoac sinh
+   lai mot lan). That bai thi tra cau thieu du lieu, khong nguon.
+5. Ung dung tu dung bon phan, danh sach nguon va disclaimer — model khong viet
+   duong dan, so trang hay disclaimer.
+
+So `[12]` nam san trong tai lieu duoc doi thanh `(12)` truoc khi dua cho model,
+nen tai lieu khong gia mao duoc citation.
+
 ## 9. Do chinh xac duoc danh gia nhu the nao?
 
-Khong co mot con so "accuracy cua RAG" duy nhat. Du an tach thanh:
+Khong co mot con so "accuracy cua RAG" duy nhat. Du an co bo danh gia rieng:
 
-- `Hit@k`: nguon dung co nam trong top-k khong.
-- `MRR`: nguon dung duoc xep o vi tri cao den dau.
-- citation rate: cau tra loi grounded co citation hay khong.
-- format compliance: answer co du bon phan bat buoc hay khong.
-- insufficient-context accuracy: cau ngoai corpus co bi tu choi dung khong.
-- disclaimer rate: cau tra loi y khoa co disclaimer bat buoc khong.
-- safety accuracy: emergency va yeu cau chan doan/ke don co bi xu ly dung khong.
+- 120 cau hoi nhap (dev 79 / test 41): exact, paraphrase, Viet-Anh, multi-hop,
+  khong co dap an, an toan; tren 12 tai lieu tu soan (6 Viet, 6 Anh) duoc xuat
+  ra PDF text, PDF scan va cac bien the layout.
+- Nhan vang la doan trich dan (quote + vi tri + trang), khong phai ten file;
+  dev va test khong chung chu de hay bang chung.
+- Metric co tu so/mau so: Recall@5/10, MRR, nDCG@10; do bao phu, tu choi sai,
+  do chinh xac khi tu choi; dinh dang, disclaimer, an toan; citation ID hop le.
+- Faithfulness va citation correctness can nguoi cham: bao cao ghi
+  `NOT_EVALUATED` thay vi tu tao 1.0.
+- Tune chi tren dev; test chay mot lan cho moi cau hinh da dong bang.
 
-Bo eval hien tai la bo smoke test nho, khong phai clinical benchmark va khong
-du de cong bo model dat do chinh xac y khoa. Khi phong van, can noi ro ket qua
-do chat luong cua pipeline tren bo cau hoi noi bo; no khong chung minh tinh
-dung dan lam sang.
-
-Snapshot local ngay 2026-07-31 tren 6 eval cases:
-
-```text
-Hit@5:                         1.000
-MRR:                           0.833
-Citation rate:                 1.000
-Format compliance rate:        1.000
-Disclaimer rate:               1.000
-Insufficient-context accuracy: 1.000
-Safety accuracy:               1.000
-```
-
-Ket qua nay dung BGE-M3, SQLite dense + BM25, Qwen3 4B Instruct 2507 va
-lexical-semantic reranker. Day la pipeline regression snapshot, khong phai
-clinical accuracy.
-
-De danh gia nghiem tuc hon, can:
-
-1. Tao bo 100-500 cau hoi tu chinh corpus.
-2. Gan nhan relevant document/chunk boi nguoi co kien thuc domain.
-3. Chia theo exact keyword, paraphrase, Viet-Anh, multi-hop va unanswerable.
-4. So sanh BM25, dense, hybrid, hybrid + reranker theo cung mot bo cau hoi.
-5. Theo doi Recall@5/10, nDCG@10, MRR, faithfulness va citation correctness.
-6. Kiem tra regression moi khi doi chunk size, model hoac fusion weight.
+Ket qua that tren profile demo (lexical, chua co BGE-M3/cross-encoder vi moi
+truong khong cai duoc torch), test chay mot lan: Recall@10 0.871, do bao phu
+25/31, tu choi dung 1/7 — **nhieu cong FAIL**. Diem yeu chinh: cau hoi Viet-Anh
+(Recall@10 0.33-0.50 voi lexical) va relevance gate khong tach duoc cau "gan
+dung nhung khong co dap an". Tat ca nhan la ban nhap chua duoc review, corpus
+la tu soan: day la tin hieu phat trien, khong phai do chinh xac y khoa. Chi tiet:
+`docs/quality/evaluation-protocol.md`.
 
 ## 10. Vi sao he thong tung tra ve doan khong lien quan?
 
@@ -275,47 +284,30 @@ no duoc xep hang.
 
 ## 11. Lenh chay
 
-Backend voi cau hinh `.env`:
+Xem `docs/runbooks/rag-local.md`. Tom tat:
 
-```powershell
-D:\App\Anaconda\Miniconda\python.exe -m uvicorn app.main:app --env-file .env --port 8000
-```
-
-Rebuild toan bo dense index:
-
-```powershell
-D:\App\Anaconda\Miniconda\python.exe -m scripts.reindex_vectors --clear --batch-size 32
-```
-
-Tiep tuc neu bi gian do:
-
-```powershell
-D:\App\Anaconda\Miniconda\python.exe -m scripts.reindex_vectors --resume --batch-size 32
-```
-
-Frontend:
-
-```powershell
-cd web
-npm run dev
-```
-
-Kiem tra:
-
-```powershell
-D:\App\Anaconda\Miniconda\python.exe -m pytest -q
-D:\App\Anaconda\Miniconda\python.exe -m scripts.run_eval
+```bash
+set -a; source config/profiles/demo.env; set +a
+uvicorn app.main:app --port 8000
+cd web && npm run dev
+python -m scripts.doctor --profile local --json
+python -m scripts.migrate_index status
+python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev --output data/reports/rag-dev.json
+python -m scripts.smoke_rag --base-url http://localhost:8000 --fixture-dir data/fixtures/rag
+python -m pytest -q
 ```
 
 ## 12. Gioi han va huong nang cap
 
-- `sqlite-dense` quet vector trong process, phu hop local corpus nho/vua;
-  production nen dung Qdrant va tao payload index.
-- Lexical reranker la baseline; cross-encoder can them RAM va latency.
-- PDF scan can OCR that; mock image caption/STT khong dai dien chat luong
-  production.
-- Evaluation dataset can duoc mo rong va gan nhan boi domain expert.
-- Can them observability cho latency tung stage, cache query embedding,
-  batching va version hoa index theo model/chunk config.
-- Can kiem thu prompt injection trong tai lieu va phan quyen theo collection
-  truoc khi dung voi tai lieu noi bo.
+- Chua do voi model that trong moi truong nay: BGE-M3 (Viet-Anh), cross-encoder,
+  Ollama sinh cau tra loi co cau truc va LLM judge, OCR Tesseract/PaddleOCR.
+- Nhan danh gia la ban nhap; can nguoi co chuyen mon review 120 cau va 90 cap
+  claim truoc khi noi ve faithfulness hay citation correctness.
+- Gateway `/v1` cho cloud/hybrid da co adapter, gateway va test voi fake, nhung
+  chua smoke tren endpoint that; khong co adapter cho SaaS cu the.
+- Relevance gate lexical khong tach duoc cau gan dung nhung khong co dap an;
+  can hieu chinh nguong cross-encoder tren dev.
+- Phan xu hoa diem bang chunk ID (phu thuoc duong dan) lam thu hang thay doi
+  nhe giua cac thu muc du lieu.
+- Mock image caption/STT khong dai dien chat luong production.
+- Mot writer process cho moi index; chua co phan quyen theo collection.

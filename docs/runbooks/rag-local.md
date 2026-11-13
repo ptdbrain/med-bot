@@ -1,133 +1,139 @@
-# Local RAG Quality Runbook
+# Local RAG runbook
 
-## Profiles
+Commands are shown for bash; PowerShell equivalents follow where they differ. Run everything from the repository
+root (`DATA_DIR` defaults to the relative path `data`).
 
-`config/profiles/demo.env` is deliberately mock/lexical/in-memory. Use it for
-the UI demo and offline smoke tests only. `config/profiles/local-quality.env.example`
-selects Ollama, Sentence Transformers BGE-M3, Qdrant, and the multilingual
-cross-encoder. Load the chosen profile into the current PowerShell session
-before starting the API or running CLI commands; this does not replace `.env`:
+## 1. Setup
 
-```powershell
-Get-Content config/profiles/local-quality.env.example | Where-Object { $_ -match '^\s*[^#].*=.*$' } | ForEach-Object {
-  $name, $value = $_ -split '=', 2
-  Set-Item "Env:$name" $value
-}
+```bash
+python3 -m venv .venv && source .venv/bin/activate        # Python >= 3.11
+pip install -r requirements.txt                            # API, tests, lint
+pip install -r requirements-rag.txt                        # optional: CPU torch + sentence-transformers (BGE-M3, cross-encoder)
+pip install -r requirements-ocr.txt                        # optional: pytesseract + Pillow; also install the tesseract binary + vie/eng data
+cd web && npm install && cd ..
 ```
 
-For the demo, use `config/profiles/demo.env` in the same command. Do not commit
-credentials.
+The `.venv` folders checked out from Windows do not work on Linux; create a fresh one.
 
-The API and normal CLI commands, including doctor, read `RAG_PROFILE` (default
-`demo`). Doctor's explicit `--profile` takes precedence. Provider precedence is profile defaults, process environment,
-then supported `--set KEY=VALUE` overrides; unknown override keys are rejected.
-Neither command reads or rewrites `.env` implicitly. Loading a profile does not
-clear other environment variables: use a new PowerShell session for independent
-runs. The local example uses `data/processed/local-quality` and a separate Qdrant
-collection to avoid mixing with the existing demo index.
+## 2. Configuration and `.env`
 
-## Runtime Doctor
+Nothing reads `.env` implicitly. Settings come from the profile (`RAG_PROFILE=demo|local|cloud|hybrid`), then
+the process environment, then `scripts.doctor --set KEY=VALUE`. Load the same file for the API **and** every
+CLI command, otherwise they look at different indexes:
+
+```bash
+set -a; source config/profiles/demo.env; set +a          # or local-quality.env.example / cloud / hybrid copies
+uvicorn app.main:app --port 8000                           # API sees the exported variables
+python -m scripts.check_index --json                       # so does every CLI in the same shell
+```
+
+`uvicorn --env-file .env` loads the file for the API process only. PowerShell:
 
 ```powershell
+Get-Content config/profiles/demo.env | Where-Object { $_ -match '^\s*[^#].*=.*$' } | ForEach-Object {
+  $name, $value = $_ -split '=', 2; Set-Item "Env:$name" $value }
+```
+
+Never commit `.env`, tokens or real patient data. `GATEWAY_TOKEN` is read from the environment only.
+
+## 3. Doctor
+
+```bash
 python -m scripts.doctor --profile demo
-python -m scripts.doctor --profile local --json --output data/processed/runtime-smoke/runtime.json
-python -m scripts.doctor --profile local --probe-models --json
+python -m scripts.doctor --profile local --json            # exit 1 = blockers (missing model, Ollama down, ...)
+python -m scripts.doctor --profile local --probe-models    # loads cached models, small Ollama generation
+python -m scripts.doctor --profile cloud --probe-models    # only GET /v1/health on the gateway
 ```
 
-Exit code `1` means missing/error; `0` means no reported configuration blockers,
-not a release-quality certification. Without `--probe-models`, dependency/cache
-checks do not prove inference. With the flag, cached models are loaded using
-`local_files_only=True`; no model weights are downloaded. Ollama inference is a
-small generation request. An absent Qdrant collection is reported separately
-from an unreachable service; doctor never creates collections.
+The doctor never downloads models. `GET /health` is liveness; `GET /ready` returns 503 on configuration
+blockers **or** when the active index generation does not match the configured embedding.
 
-`GET /health` remains liveness. `GET /ready` runs lightweight configured-provider
-checks and returns `503` on blockers. It does not run costly model inference or
-certify index consistency; use the explicit probe and index check for those.
-The current application still eagerly constructs its vector store at startup,
-so an unavailable Qdrant may prevent startup before `/health` can be served.
+## 4. Models (explicit downloads)
 
-The six cases in `app/evaluation/eval_dataset.json` are a draft smoke set, not
-reviewed labels and not a release benchmark. Run:
-
-```powershell
-python -m scripts.run_eval --split dev
-python -m scripts.check_index --json
+```bash
+huggingface-cli download BAAI/bge-m3 --local-dir data/models/bge-m3           # ~4.3 GB
+huggingface-cli download BAAI/bge-reranker-v2-m3                               # HF cache
+ollama pull qwen3:4b-instruct-2507-q4_K_M
 ```
 
-The eval command prints `DRAFT` and the active configured providers. It does
-not claim dense retrieval or cross-encoder results unless those providers are
-selected and successfully instantiated by the application. The current eval
-is not an ablation comparison between BM25, dense, hybrid, and reranked modes.
+Set `EMBEDDING_MODEL=data/models/bge-m3` to use the local copy. Changing the embedding model needs a new index
+generation (section 7).
 
-## Start Services
+## 5. Start services
 
-Start Docker Desktop first, then:
-
-```powershell
-docker compose up -d qdrant
-Invoke-RestMethod http://localhost:6333/healthz
+```bash
+docker compose up -d qdrant && curl -s localhost:6333/healthz
+ollama serve &              # if not running; check: curl -s localhost:11434/api/tags
+uvicorn app.main:app --port 8000
+cd web && npm run dev       # http://localhost:3000 (NEXT_PUBLIC_API_URL defaults to http://localhost:8000)
 ```
 
-Start Ollama separately and verify it is responding:
+Optional remote stages: `services/inference_gateway/README.md` (`docker compose --profile gateway up gateway`).
 
-```powershell
-ollama list
-Invoke-RestMethod http://localhost:11434/api/tags
+## 6. Ingest
+
+```bash
+python -m scripts.ingest_sample_data                                   # data/sample/*
+python -m scripts.ingest_directory docs/lectures --dry-run             # preview a folder
+python -m scripts.ingest_directory docs/lectures --wait --json         # queue as ingest jobs and wait
 ```
 
-The model names in the local profile are configuration targets. A successful
-service health check is not proof of inference; run embedding, reranker, and
-generation probes after models are available. Install the optional embedding
-and reranker dependency before probing:
+The web Ingest page shows job progress and the per-page extraction report. Scanned pages need a real OCR
+provider (`OCR_PROVIDER=tesseract|paddle`); with the mock OCR they end as `needs_review`. Retry a job with
+`POST /ingest/jobs/{id}/retry` (or the UI); a job interrupted by a crash is picked up again when its lease
+expires.
 
-```powershell
-python -m pip install -r requirements-rag.txt
+Re-ingesting a file with the same name publishes a new revision of that document only; the old revision stays
+for rollback (`INDEX_REVISION_RETENTION`). Changing `CHUNK_*`, the tokenizer or `CONTEXTUAL_INDEXING` requires
+re-ingesting.
+
+## 7. Index maintenance
+
+```bash
+python -m scripts.check_index --read-only --json             # consistency of metadata, vectors, active revisions
+python -m scripts.migrate_index status
+python -m scripts.migrate_index migrate --dry-run            # v1 index (before versioned ingest): preview
+python -m scripts.migrate_index migrate                      # keeps a backup copy
+python -m scripts.migrate_index rebuild --resume             # new embedding model: build generation k+1 (resumable)
+python -m scripts.migrate_index activate 2                   # switch generations, then restart the API
+python -m scripts.migrate_index rollback <document>          # previous revision of one document
+python -m scripts.migrate_index gc --json
+python -m scripts.reindex_vectors --resume --batch-size 32   # refill vectors of the active generation from SQLite
 ```
 
-The repository's current PDF
-loader only extracts a PDF text layer; scanned-PDF OCR and OCR CER/WER
-benchmarking are not implemented, so scanned PDF ingestion is not release
-ready.
+**This checkout's `data/indexes/metadata.db` is a v1 index**: run `migrate --dry-run` then `migrate` before the
+API can open it. One writer process per index.
 
-## Ingest Smoke Document
+Reset only a demo index (refuses real-model indexes, needs confirmation):
 
-The repeatable CPU-only smoke below uses a fresh SQLite dense index, **not**
-Qdrant or Ollama. It does not need an API server or call any LLM. A BGE-M3 model
-snapshot must already be cached. It ingests two synthetic Markdown documents,
-checks persisted IDs and finite nonzero float32 vectors, opens new store objects,
-then requires both Vietnamese and English queries to return the expected quote.
-This is a store-reopen check, not a process-crash/recovery or held-out benchmark.
-
-```powershell
-$env:HF_HUB_OFFLINE='1'
-$env:TRANSFORMERS_OFFLINE='1'
-$env:PYTHONUTF8='1'
-.\.venv-rag-quality\Scripts\python.exe -m scripts.smoke_dense_ingest --json
+```bash
+python -m scripts.reset_demo_data --data-dir data/processed/demo --yes
 ```
 
-Each default run creates `data/processed/runtime-smoke/<unique-id>/report.json`.
-`--run-dir PATH` must name a new directory; existing directories are never
-overwritten. Failure returns nonzero and records the failing stage. Reports
-include source hashes, model snapshot, package versions, timings, vector checks,
-and query/evidence. Generation, reranking, OCR, and active-revision gaps remain
-explicit, even when the dense smoke passes.
+## 8. Evaluation
 
-On this Windows machine `.venv-rag-quality` was created with
-`python -m venv --system-site-packages .venv-rag-quality`, then
-`sentence-transformers==6.2.0` was installed there, reusing existing Torch
-`2.8.0+cpu`. The live run used Transformers `5.20.2` and Python `3.13.7`.
-This environment inherits system packages; it is not a clean-machine lockfile.
-Do not reinstall Torch just to repeat this smoke. The optional dependency file's
-Torch pin has not been validated by this run.
+```bash
+python -m scripts.validate_eval_dataset --corpus evaluation/corpus/manifest.json --cases evaluation/cases
+python -m scripts.build_rag_fixtures                                    # PDFs of the evaluation corpus
+python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev --output data/reports/rag-dev.json
+python -m scripts.run_benchmark --config config/benchmarks/rag-quality-local.json --split dev --output data/reports/rag-local-dev.json
+python -m app.evaluation.faithfulness_eval --split dev                  # claim-support verifier on draft pairs
+python -m scripts.run_ocr_eval --provider tesseract                     # OCR CER/WER on synthetic scans
+```
 
-Use an isolated local data directory and collection for the quality run. Do not
-clear or overwrite an existing index. After configuring the local profile and
-starting the API, ingest one small Markdown file through `POST /ingest/file`,
-then verify `GET /documents`, search/retrieve the expected phrase, and run
-`python -m scripts.check_index --json`. Record the collection, model IDs,
-corpus revision, and exact query/evidence in the report.
+Tune on dev only; run the test split once per frozen configuration (`docs/quality/evaluation-protocol.md`).
+All labels are drafts until reviewed.
 
-The current index schema has no active-revision publication pointer. Therefore
-the index check validates non-empty counts and metadata/vector count agreement,
-but cannot certify active-revision atomicity or crash recovery.
+## 9. Acceptance
+
+```bash
+python -m scripts.smoke_rag --base-url http://localhost:8000 --fixture-dir data/fixtures/rag --output data/reports/smoke.json
+python -m scripts.benchmark_scale --chunks 10000 --output data/reports/scale-10k.json
+python -m pytest -q && ruff check app scripts tests && black --check app scripts tests
+cd web && npm test && npm run lint && npm run build
+```
+
+The smoke adds and deletes documents: point it at a disposable corpus (for example a demo `DATA_DIR`).
+Crash/resume and restart are not automated by the smoke: kill the API during an ingest job, start it again,
+confirm the job resumes, then run `scripts.check_index --read-only --json`. The checklist with current
+statuses is `docs/quality/release-checklist.md`.
