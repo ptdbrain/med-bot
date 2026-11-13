@@ -1,11 +1,13 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, BarChart3, LoaderCircle, Play } from "lucide-react";
 import { useState } from "react";
 
+import { BenchmarkReportView } from "@/features/evaluation/benchmark-report";
 import {
   describeEvaluationDetail,
+  listBenchmarkReports,
   runEvaluation,
 } from "@/lib/api/evaluation";
 
@@ -27,6 +29,10 @@ export default function EvaluationPage() {
   const [topK, setTopK] = useState(5);
   const evaluation = useMutation({
     mutationFn: () => runEvaluation(topK),
+  });
+  const reports = useQuery({
+    queryKey: ["benchmark-reports"],
+    queryFn: listBenchmarkReports,
   });
 
   return (
@@ -140,7 +146,7 @@ export default function EvaluationPage() {
             ))}
           </section>
         </>
-      ) : (
+      ) : reports.data?.reports.length ? null : (
         <section className="empty-workspace">
           <div className="empty-icon">
             <BarChart3 size={24} aria-hidden="true" />
@@ -154,6 +160,27 @@ export default function EvaluationPage() {
           </div>
         </section>
       )}
+      <section className="benchmark-reports" aria-label="Benchmark đã lưu">
+        <header className="benchmark-reports__header">
+          <div className="eyebrow">Benchmark đã lưu</div>
+          <p>
+            Kết quả của <code>python -m scripts.run_benchmark</code> trên bộ 120 câu (nhãn nháp, corpus tự soạn).
+            Tuning chỉ trên dev; test chạy một lần cho mỗi cấu hình đã đóng băng.
+          </p>
+        </header>
+        {reports.isError && (
+          <div className="inline-error" role="alert">
+            <AlertTriangle size={16} />
+            {reports.error.message}
+          </div>
+        )}
+        {reports.data && reports.data.reports.length === 0 && (
+          <p className="benchmark-empty">Chưa có báo cáo trong data/reports.</p>
+        )}
+        {reports.data?.reports.map((report) => (
+          <BenchmarkReportView key={report.name} report={report} />
+        ))}
+      </section>
     </main>
   );
 }

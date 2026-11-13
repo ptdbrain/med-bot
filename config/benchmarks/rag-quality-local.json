@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "description": "Real-model systems (BGE-M3 dense vectors in SQLite, BGE cross-encoder). Mock generator and extractive verifier keep answers comparable; set LLM_PROVIDER=ollama in the environment of a separate run to measure generation.",
+  "profile": "demo",
+  "dataset": {
+    "manifest": "evaluation/corpus/manifest.json",
+    "cases": "evaluation/cases"
+  },
+  "corpus": {
+    "variant": "text_pdf",
+    "fixtures_dir": "data/fixtures/rag"
+  },
+  "ks": [
+    5,
+    10
+  ],
+  "latency": {
+    "warmup": 3
+  },
+  "primary_system": "bge_m3_hybrid_cross_encoder",
+  "baselines": [
+    "bm25_only",
+    "bge_m3_dense_only"
+  ],
+  "settings": {},
+  "systems": [
+    {
+      "name": "bm25_only",
+      "rag_mode": "hybrid",
+      "settings": {
+        "hybrid_dense_weight": 0.0,
+        "hybrid_sparse_weight": 1.0
+      }
+    },
+    {
+      "name": "bge_m3_dense_only",
+      "rag_mode": "hybrid",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "hybrid_sparse_weight": 0.0
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3"
+      ]
+    },
+    {
+      "name": "bge_m3_hybrid",
+      "rag_mode": "hybrid",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense"
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3"
+      ]
+    },
+    {
+      "name": "bge_m3_hybrid_cross_encoder",
+      "rag_mode": "rerank",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3"
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    }
+  ],
+  "tuning": {
+    "base_system": "bge_m3_hybrid",
+    "selection": "same rule as rag-quality.json (paired sign test against the default)"
+  },
+  "frozen": {
+    "date": "2026-11-13",
+    "status": "frozen before the single test-split run",
+    "decisions": {
+      "fusion": "keep dense weight 1.0: 1.5 was not reliably better on dev (sign test 4 better, 1 worse, p=0.38); Recall@10 stayed 0.906 for 0.5-2.0",
+      "candidates": "keep reranker_candidate_policy=fused: per_branch was better on dev with no losses (Recall@10 0.938->0.969, MRR 0.940->0.972) but not significant (p=0.5/0.25); offered as an option",
+      "relevance": "keep thresholds (reranker 0.5/0.12, dense 0.45): dev cross-encoder scores overlap (9/64 answerable gold below 0.12, 3/10 unanswerable above 0.5); balanced accuracy 0.71-0.76 over reject 0.01-0.25"
+    }
+  }
+}

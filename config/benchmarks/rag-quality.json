@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "description": "Offline demo profile (lexical vectors, BM25, mock generator, extractive verifier) on the draft evaluation set. Frozen after the dev tuning recorded in docs/quality/evaluation-protocol.md.",
+  "profile": "demo",
+  "dataset": {
+    "manifest": "evaluation/corpus/manifest.json",
+    "cases": "evaluation/cases"
+  },
+  "corpus": {
+    "variant": "text_pdf",
+    "fixtures_dir": "data/fixtures/rag"
+  },
+  "ks": [
+    5,
+    10
+  ],
+  "latency": {
+    "warmup": 3
+  },
+  "primary_system": "hybrid_lexical_rerank",
+  "baselines": [
+    "bm25_only",
+    "dense_only"
+  ],
+  "settings": {},
+  "systems": [
+    {
+      "name": "bm25_only",
+      "rag_mode": "hybrid",
+      "settings": {
+        "hybrid_dense_weight": 0.0,
+        "hybrid_sparse_weight": 1.0
+      }
+    },
+    {
+      "name": "dense_only",
+      "rag_mode": "hybrid",
+      "settings": {
+        "hybrid_dense_weight": 1.0,
+        "hybrid_sparse_weight": 0.0
+      }
+    },
+    {
+      "name": "hybrid",
+      "rag_mode": "hybrid",
+      "settings": {}
+    },
+    {
+      "name": "hybrid_lexical_rerank",
+      "rag_mode": "rerank",
+      "settings": {
+        "reranker_provider": "lexical"
+      }
+    },
+    {
+      "name": "hybrid_cross_encoder",
+      "rag_mode": "rerank",
+      "settings": {
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3"
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    }
+  ],
+  "tuning": {
+    "selection": "best Recall@10, then MRR@10; a non-default row must beat the default on per-case reciprocal rank in a paired sign test (p < 0.05); identical chunk texts across a chunking grid mean no effect"
+  },
+  "frozen": {
+    "date": "2026-11-13",
+    "status": "frozen before the single test-split run",
+    "decisions": {
+      "chunking": "keep 500/80: all nine settings gave identical chunk texts on this short corpus",
+      "fusion": "keep dense weight 1.0: 0.5 had MRR@10 0.785 vs 0.762 but was not reliably better per case (paired sign test 6 better, 2 worse, p=0.29)",
+      "rerank": "keep 20 candidates, final k 5: all four settings tied",
+      "relevance": "keep provisional thresholds: top-1 rerank scores of unanswerable (median 0.645) and answered-correctly (median 0.723) dev questions overlap; no cutoff separates them"
+    },
+    "note": "The single test run (data/reports/rag-test.json) used this frozen configuration before the run-directory determinism fix in the harness; its rankings can differ from a re-run only through score ties."
+  }
+}

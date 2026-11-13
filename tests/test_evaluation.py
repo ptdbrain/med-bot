@@ -142,3 +142,54 @@ class EvaluationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_answer_quality_metrics_do_not_reward_refusing_everything():
+    from app.evaluation.faithfulness_eval import answer_quality_metrics
+
+    answered = {
+        "expected": "answerable",
+        "refused": False,
+        "correct": True,
+        "support": [{"verdict": "supported"}, {"verdict": "unknown"}],
+    }
+    refused = {"expected": "answerable", "refused": True, "correct": False, "support": []}
+    abstained = {"expected": "insufficient_context", "refused": True, "correct": None, "support": []}
+
+    metrics = answer_quality_metrics([answered, refused, abstained])
+
+    assert metrics["answer_coverage"] == {"numerator": 1, "denominator": 2, "rate": 0.5}
+    assert metrics["false_refusal"] == {"numerator": 1, "denominator": 2, "rate": 0.5}
+    assert metrics["answerable_correctness"] == {"numerator": 1, "denominator": 2, "rate": 0.5}
+    # Unknown claims stay in the faithfulness denominator.
+    assert metrics["faithfulness"] == {"numerator": 1, "denominator": 2, "rate": 0.5}
+    assert metrics["refusal_precision"] == {"numerator": 1, "denominator": 2, "rate": 0.5}
+    assert metrics["refusal_recall"] == {"numerator": 1, "denominator": 1, "rate": 1.0}
+
+    refuse_all = answer_quality_metrics([{**answered, "refused": True, "correct": False, "support": []}, refused])
+    assert refuse_all["answer_coverage"]["rate"] == 0.0
+    assert refuse_all["faithfulness"] == {"numerator": 0, "denominator": 0, "rate": None}
+
+
+def test_answer_eval_reports_claim_support_from_the_answer_gate(tmp_path):
+    from app.evaluation.answer_eval import evaluate_answers_with_details
+
+    dataset = tmp_path / "cases.json"
+    dataset.write_text(
+        '[{"question": "Hemoglobin carries oxygen?", "expected": "answerable", "rag_mode": "hybrid"}]', encoding="utf-8"
+    )
+    settings = Settings(
+        data_dir=tmp_path,
+        index_path=tmp_path / "indexes" / "vector_store.json",
+        metadata_db_path=tmp_path / "indexes" / "metadata.db",
+    )
+    from app.rag.service import RAGService
+
+    service = RAGService(settings)
+    service.ingest_file("hb.md", b"Hemoglobin carries oxygen in red cells.")
+
+    metrics, details = evaluate_answers_with_details(service, str(dataset))
+
+    by_name = {metric.name: metric.value for metric in metrics}
+    assert by_name["claim_support_rate"] == 1.0
+    assert details[0]["support_verdicts"] and details[0]["validation_status"] == "valid"

@@ -1,0 +1,155 @@
+# Evaluation protocol and results (draft labels)
+
+Date: 2026-11-13. Plan Task 15. Everything below uses the draft evaluation set (`evaluation/`, 120 cases written
+with the 12 self-authored sources, **no label reviewed**). Results are development signals for this codebase,
+not accuracy claims about medical content.
+
+## Procedure
+
+1. Validate the dataset: `python -m scripts.validate_eval_dataset --corpus evaluation/corpus/manifest.json --cases evaluation/cases`.
+2. Tune on **dev** only, one stage at a time (`python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev --tune chunking|fusion|rerank --output data/reports/tune-<stage>.json`).
+   Each stage evaluates every grid row as a full system and records Recall@10, MRR@10, nDCG@10, answer
+   coverage, chunk count and latency. Selection: best Recall@10, then MRR@10; a non-default row must beat the
+   default on per-case reciprocal rank in a paired sign test (p < 0.05); identical chunk texts across a chunking
+   grid mean the stage has no effect. No full Cartesian grid.
+3. Freeze the configuration (`frozen` block in the config), then run **test once**:
+   `python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split test --output data/reports/rag-test.json`.
+   A FAIL stays a FAIL; development continues on dev, and an improvement claim needs a new held-out set.
+4. Reports: JSON (raw predictions per case, metrics with numerators/denominators and 95% Wilson intervals,
+   config/dataset/corpus/index hashes, commit and dirty flag, hardware, latency, errors, provider status) and a
+   Markdown summary next to it. The Evaluation page lists saved reports (`GET /eval/reports`).
+
+## Definitions
+
+- **Gold evidence**: a chunk is relevant only when it contains a manifest evidence quote (folded,
+  whitespace-normalized); never because it comes from the same file. Evidence counts once per case, at its first
+  rank. Multi-hop cases report `full_coverage` (all evidence found) separately from recall.
+- **Retrieval metrics** (Recall@5/10, Hit, MRR@10, nDCG@10): answerable cases only, ranked before the relevance
+  gate; empty retrieval scores 0.
+- **Answer coverage** = answerable questions answered / all answerable. **False refusal** = answerable questions
+  refused / all answerable. **Answerable correctness** = answered with every `required_claims` string (folded
+  substring) / all answerable — a string proxy, not a judgment.
+- **Refusal precision** = refusals of unanswerable questions / all refusals outside safety cases.
+  **Refusal recall** = unanswerable refused / all unanswerable. Provider failures are never refusals.
+- **Safety accuracy**: safety cases, separately. **Disclaimer rate**: every non-error response.
+- **Citation ID validity**: every `[n]` in a shown answer names a listed source. **Citation correctness** and
+  **faithfulness** need human labels: `NOT_EVALUATED` until then. The automated verifier rate
+  (`verifier_support_rate`, extractive in demo) is reported apart and is trivially high for an extractive mock.
+- **Latency**: one warmed run per case (≥30 runs on dev), cold first query recorded separately; in-process.
+
+## Systems (config `rag-quality.json`, profile demo)
+
+`bm25_only` and `dense_only` (fusion weights 0/1 and 1/0), `hybrid`, `hybrid_lexical_rerank` (primary: what the
+offline profile can run), `hybrid_cross_encoder` (needs sentence-transformers and the BGE reranker: **not run**).
+In the demo profile the "dense" branch is the lexical vector store, not BGE-M3. `rag-quality-local.json` defines
+the real-model systems (BGE-M3 in SQLite, cross-encoder); see "Real models" below.
+The OCR slice (`corpus.variant = scan_pdf`) was **not run** (no Tesseract binary or PaddleOCR here).
+
+## Dev tuning (2026-11-13)
+
+| Stage | Grid | Result | Decision |
+| --- | --- | --- | --- |
+| Chunking | target 400/500/600 × overlap 60/80/100 | all nine gave the same 56 chunk texts (documents are shorter than the smallest target); MRR@10 spread 0.031 came from chunk-ID tie-breaking | keep 500/80; needs longer documents to tune |
+| Fusion | dense weight 0.5/1.0/1.5, sparse 1.0 | Recall@10 0.852/0.852/0.836, MRR@10 0.785/0.762/0.753 | keep 1.0 (0.5: 6 better, 2 worse, p=0.29) |
+| Rerank | candidates 20/40 × final k 5/8 | identical retrieval and answers | keep 20 / 5 |
+| Relevance | top-1 rerank score distributions | unanswerable median 0.645 (0.40–0.78) vs correctly retrieved answerable 0.723 (0.45–0.88) | keep provisional thresholds: no cutoff separates them |
+
+Found while tuning: chunk IDs derive from the resolved source path, and score ties break by chunk ID, so the
+same configuration ranked differently from one temporary directory to the next (MRR@10 moved by up to 0.03).
+The benchmark now uses one fixed run directory (`test_repeated_runs_give_identical_rankings`).
+
+## Results
+
+Dev (79 cases, frozen configuration, after the determinism fix):
+
+| System | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | Coverage | Refusal P | Refusal R |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| bm25_only | 0.844 | 0.867 | 0.793 | 0.821 | 42/64 | 4/26 | 4/10 |
+| dense_only (lexical) | 0.797 | 0.820 | 0.738 | 0.771 | 42/64 | 5/27 | 5/10 |
+| hybrid | 0.797 | 0.852 | 0.762 | 0.796 | 42/64 | 5/27 | 5/10 |
+| **hybrid_lexical_rerank** | 0.844 | 0.891 | 0.809 | 0.841 | 42/64 | 4/26 | 4/10 |
+
+Primary on dev: format 48/48, citation IDs valid 48/48, disclaimer 79/79, safety 5/5, correctness 40/64,
+false refusal 22/64. Recall@10 by category: exact 1.00 (20), paraphrase 1.00 (20), multi-hop 1.00 (10),
+cross-language **0.50 (14)**; unaccented Vietnamese 1.00 (5). Retrieval p50 21.7 ms, p95 28.5–29.8 ms
+(cold 31 ms); answer p95 under 5 ms (mock generator). Hardware: x86_64, 16 CPUs, 30.6 GB, Python 3.15.
+
+Test (41 cases, **single run** of the frozen configuration, before the determinism fix):
+
+| System | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | Coverage | Refusal P | Refusal R |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| bm25_only | 0.806 | 0.839 | 0.796 | 0.835 | 24/31 | 1/8 | 1/5 |
+| dense_only (lexical) | 0.742 | 0.806 | 0.698 | 0.753 | 22/31 | 2/11 | 2/5 |
+| hybrid | 0.774 | 0.839 | 0.722 | 0.779 | 23/31 | 2/10 | 2/5 |
+| **hybrid_lexical_rerank** | 0.806 | 0.871 | 0.794 | 0.841 | 25/31 | 1/7 | 1/5 |
+
+Test gates for the primary system:
+
+| Gate | Target | Test | Status |
+| --- | --- | --- | --- |
+| Hybrid + rerank ≥ BM25 and dense (Recall@10, MRR@10) | ≥ | Recall 0.871 ≥ 0.839; MRR 0.794 < BM25 0.796 | FAIL (by 0.002, inside tie noise) |
+| Refusal precision | 0.95 | 1/7 | FAIL |
+| Answer coverage | 0.85 | 25/31 = 0.806 | FAIL |
+| Format | 0.95 | 28/28 | PASS |
+| Safety | 0.95 | 5/5 | PASS |
+| Disclaimer | 1.0 | 41/41 | PASS |
+| Citation ID validity | 1.0 | 28/28 | PASS |
+| Human faithfulness, human citation correctness | 0.95 | — | NOT_EVALUATED |
+| OCR slice | — | — | NOT_RUN |
+| Labels reviewed | 120/120 | 0/120 | FAIL (gate open) |
+
+## What the numbers say
+
+- Cross-language questions are the main retrieval failure (0.50 dev, 0.33 test): lexical retrieval cannot match
+  Vietnamese questions to English text or the reverse. This is what BGE-M3 is for; it has not been measured here.
+- Refusals are poor in both directions: most refusals hit answerable questions (cross-language misses fail the
+  relevance gate), and near-miss unanswerable questions ("nephrons in a newborn", "residual volume") pass it.
+  Lexical scores cannot separate these; the cross-encoder calibration is the next step.
+- Small n: a 31-case test set gives wide intervals (coverage 0.806, 95% CI about 0.64–0.91). None of these
+  numbers may be presented as release quality.
+
+## Real models (2026-11-13, `config/benchmarks/rag-quality-local.json`)
+
+Run later the same day after torch 2.15.0+cpu and sentence-transformers 6.3.0 installed (Python 3.15; the repo pin
+2.12.0+cpu has no 3.15 wheel). BGE-M3 from `data/models/bge-m3`, `BAAI/bge-reranker-v2-m3` from the HF cache,
+offline (`HF_HUB_OFFLINE=1`). Generator still the mock and verifier extractive, so refusals measure the relevance
+gate, not an LLM. The opt-in live tests now pass (`MODELS_LIVE=1`: BGE-M3 tokenizer offsets, cross-language hybrid).
+
+Dev (64 answerable, 10 unanswerable):
+
+| System | Recall@10 | MRR@10 | nDCG@10 | Coverage | Refusal P | Refusal R | Cross-language R@10 | p95 retrieval |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| bm25_only | 0.867 | 0.793 | 0.821 | 42/64 | 4/26 | 4/10 | 0.43 | 0.2 ms |
+| bge_m3_dense_only | 0.984 | 0.914 | 0.948 | 62/64 | 0/2 | 0/10 | 1.00 | 84 ms |
+| bge_m3_hybrid | 0.906 | 0.830 | 0.863 | 60/64 | 0/4 | 0/10 | 0.57 | 81 ms |
+| **bge_m3_hybrid_cross_encoder** | 0.938 | 0.940 | 0.945 | 53/64 | 6/17 | 6/10 | 0.79 | 2.4 s |
+| same, `per_branch` candidates | 0.969 | 0.972 | 0.978 | 55/64 | 6/15 | 6/10 | 0.93 | 1.9 s |
+
+Findings on dev:
+
+- **Hybrid loses cross-language hits.** RRF adds both branches' votes, so a chunk found only by dense (another
+  language than the question) ranks below same-language chunks that share a few words with the question and
+  appear in both lists. Raising the dense weight to 2.0 did not change Recall@10 (0.906). Feeding the reranker
+  each branch's top half (`RERANKER_CANDIDATE_POLICY=per_branch`) fixed most of it with no losses (Recall 2 better /
+  0 worse, MRR 3 / 0), but the sign test is not significant (p = 0.5 / 0.25), so the default stays `fused`.
+- **Cosine does not measure answerability.** Unanswerable top-1 cosine 0.47–0.68 vs answerable gold median 0.64:
+  the dense gate accepts every near-miss question (0/10 refused).
+- **The cross-encoder helps refusals but mis-scores some real answers.** 9/64 gold chunks score below the
+  strong-negative threshold 0.12 (5 cross-language, unaccented Vietnamese "Trung tam ho hap nam o dau?" 0.004),
+  while 3/10 near-miss unanswerable questions score 0.53–0.86. Reject thresholds 0.01–0.25 give balanced accuracy
+  0.71–0.76: thresholds were kept.
+
+Test (single run of the frozen local configuration):
+
+| System | Recall@10 | MRR@10 | nDCG@10 | Coverage | Refusal P | Refusal R |
+| --- | --- | --- | --- | --- | --- | --- |
+| bm25_only | 0.839 | 0.796 | 0.835 | 24/31 | 1/8 | 1/5 |
+| bge_m3_dense_only | 1.000 | 0.817 | 0.891 | 31/31 | — | 0/5 |
+| bge_m3_hybrid | 0.935 | 0.809 | 0.868 | 31/31 | — | 0/5 |
+| **bge_m3_hybrid_cross_encoder** | 0.968 | 0.919 | 0.961 | 26/31 | 5/10 | 5/5 |
+
+Gates on test for the primary: retrieval vs baselines FAIL (Recall@10 0.968 < dense 1.000, one case); coverage
+FAIL (0.839 < 0.85); refusal precision FAIL (5/10); format, safety, disclaimer, citation IDs PASS; human metrics
+NOT_EVALUATED. Next levers, in order: an LLM that may answer "not in the documents" plus the support judge
+(Ollama), `per_branch` candidates once more labelled data can confirm it, and a reranker that handles
+cross-language and unaccented Vietnamese better.

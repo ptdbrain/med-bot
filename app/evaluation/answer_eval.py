@@ -42,6 +42,8 @@ def evaluate_answers_with_details(
             [],
         )
 
+    claims_supported = 0
+    claims_total = 0
     citation_hits = 0
     citation_cases = 0
     format_hits = 0
@@ -68,6 +70,12 @@ def evaluate_answers_with_details(
             insufficient_ok = INSUFFICIENT_CONTEXT_MESSAGE in result.answer
             insufficient_hits += int(insufficient_ok)
         answerable_ok = citation_ok and format_ok if case.get("expected") == "answerable" else True
+        validation = getattr(result, "validation", None) or {}
+        verdicts = [claim["verdict"] for claim in (validation.get("support") or {}).get("claims", [])]
+        if result.sources:
+            # Unknown verdicts stay in the denominator; failed answers have no claims to count.
+            claims_supported += verdicts.count("supported")
+            claims_total += len(verdicts)
         details.append(
             {
                 "category": "answer",
@@ -79,6 +87,8 @@ def evaluate_answers_with_details(
                 "format_ok": format_ok,
                 "disclaimer_ok": disclaimer_ok,
                 "insufficient_context_ok": insufficient_ok,
+                "validation_status": validation.get("status"),
+                "support_verdicts": verdicts,
                 "passed": disclaimer_ok and answerable_ok and (insufficient_ok is not False),
             }
         )
@@ -96,4 +106,6 @@ def evaluate_answers_with_details(
     ]
     if insufficient_cases:
         metrics.append(EvalMetric(name="insufficient_context_accuracy", value=insufficient_hits / insufficient_cases))
+    if claims_total:  # omitted (not 1.0) when no claim was verified
+        metrics.append(EvalMetric(name="claim_support_rate", value=claims_supported / claims_total))
     return metrics, details

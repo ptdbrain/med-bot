@@ -21,6 +21,7 @@ def main() -> None:
     metrics.extend(evaluate_answers(service, dataset))
     metrics.extend(evaluate_safety(service, dataset))
     print(f"DRAFT / {args.split} / smoke cases; not a reviewed or held-out benchmark")
+    print("Full benchmark: python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev")
     print(
         "providers: "
         f"embedding={settings.embedding_provider}, vector_store={settings.vector_store_provider}, "

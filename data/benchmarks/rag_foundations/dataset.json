@@ -1,0 +1,698 @@
+{
+  "schema_version": 1,
+  "provenance": {
+    "synthetic": true,
+    "human_reviewed": false,
+    "clinical_reviewed": false,
+    "author": "AI-generated deterministic educational fixture",
+    "purpose": "Software regression comparison only; no patient data or clinical validation",
+    "label_policy": "Explicit source-filename grades 0 irrelevant, 1 marginal, 2 useful, 3 directly supporting. Complete supporting evidence spans copied from synthetic corpus; no real-world ground truth claim."
+  },
+  "corpus_dir": "corpus",
+  "cases": [
+    {
+      "id": "q-00-0",
+      "split": "dev",
+      "question": "Nephron là gì trong bài học sinh lý?",
+      "tags": [
+        "accents",
+        "literal"
+      ],
+      "relevance": {
+        "nephron.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "nephron.md": [
+          "Nephron là đơn vị cấu trúc và chức năng của thận."
+        ]
+      }
+    },
+    {
+      "id": "q-00-1",
+      "split": "dev",
+      "question": "nephron la don vi cua co quan nao",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "nephron.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "nephron.md": [
+          "Nephron là đơn vị cấu trúc và chức năng của thận."
+        ]
+      }
+    },
+    {
+      "id": "q-00-2",
+      "split": "test",
+      "question": "Đơn vị làm việc cơ bản của thận được gọi là gì?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "nephron.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "nephron.md": [
+          "Nephron là đơn vị cấu trúc và chức năng của thận."
+        ]
+      }
+    },
+    {
+      "id": "q-01-0",
+      "split": "dev",
+      "question": "Phế nang có vai trò gì?",
+      "tags": [
+        "accents",
+        "literal"
+      ],
+      "relevance": {
+        "alveoli.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "alveoli.md": [
+          "Phế nang là nơi trao đổi khí giữa không khí và máu."
+        ]
+      }
+    },
+    {
+      "id": "q-01-1",
+      "split": "dev",
+      "question": "phe nang trao doi gi voi mau",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "alveoli.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "alveoli.md": [
+          "Phế nang là nơi trao đổi khí giữa không khí và máu."
+        ]
+      }
+    },
+    {
+      "id": "q-01-2",
+      "split": "test",
+      "question": "Nơi tiếp xúc để khí đi giữa máu và không khí là cấu trúc nào?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "alveoli.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "alveoli.md": [
+          "Phế nang là nơi trao đổi khí giữa không khí và máu."
+        ]
+      }
+    },
+    {
+      "id": "q-02-0",
+      "split": "dev",
+      "question": "RBC nghĩa là gì và làm gì?",
+      "tags": [
+        "accents",
+        "abbreviation"
+      ],
+      "relevance": {
+        "rbc.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "rbc.md": [
+          "Hồng cầu (RBC) vận chuyển oxy nhờ hemoglobin."
+        ]
+      }
+    },
+    {
+      "id": "q-02-1",
+      "split": "dev",
+      "question": "hong cau van chuyen oxy nho gi",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "rbc.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "rbc.md": [
+          "Hồng cầu (RBC) vận chuyển oxy nhờ hemoglobin."
+        ]
+      }
+    },
+    {
+      "id": "q-02-2",
+      "split": "test",
+      "question": "Thành phần nào mang oxy bằng hemoglobin?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "rbc.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "rbc.md": [
+          "Hồng cầu (RBC) vận chuyển oxy nhờ hemoglobin."
+        ]
+      }
+    },
+    {
+      "id": "q-03-0",
+      "split": "dev",
+      "question": "WBC tham gia chức năng nào?",
+      "tags": [
+        "accents",
+        "abbreviation"
+      ],
+      "relevance": {
+        "wbc.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "wbc.md": [
+          "Bạch cầu (WBC) tham gia bảo vệ miễn dịch."
+        ]
+      }
+    },
+    {
+      "id": "q-03-1",
+      "split": "dev",
+      "question": "bach cau co vai tro gi",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "wbc.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "wbc.md": [
+          "Bạch cầu (WBC) tham gia bảo vệ miễn dịch."
+        ]
+      }
+    },
+    {
+      "id": "q-03-2",
+      "split": "test",
+      "question": "Tế bào nào được thẻ học tập liên hệ với miễn dịch?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "wbc.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "wbc.md": [
+          "Bạch cầu (WBC) tham gia bảo vệ miễn dịch."
+        ]
+      }
+    },
+    {
+      "id": "q-04-0",
+      "split": "dev",
+      "question": "PLT là ký hiệu của gì?",
+      "tags": [
+        "accents",
+        "abbreviation"
+      ],
+      "relevance": {
+        "platelet.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "platelet.md": [
+          "Tiểu cầu (PLT) tham gia hình thành nút cầm máu ban đầu."
+        ]
+      }
+    },
+    {
+      "id": "q-04-1",
+      "split": "dev",
+      "question": "tieu cau tham gia nut cam mau nao",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "platelet.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "platelet.md": [
+          "Tiểu cầu (PLT) tham gia hình thành nút cầm máu ban đầu."
+        ]
+      }
+    },
+    {
+      "id": "q-04-2",
+      "split": "test",
+      "question": "Trong sơ đồ cầm máu, thành phần nào tạo nút ban đầu?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "platelet.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "platelet.md": [
+          "Tiểu cầu (PLT) tham gia hình thành nút cầm máu ban đầu."
+        ]
+      }
+    },
+    {
+      "id": "q-05-0",
+      "split": "dev",
+      "question": "ECG ghi lại điều gì?",
+      "tags": [
+        "accents",
+        "abbreviation"
+      ],
+      "relevance": {
+        "ecg.md": 3,
+        "archive.md": 0,
+        "echo.md": 1
+      },
+      "evidence": {
+        "ecg.md": [
+          "Điện tâm đồ (ECG) ghi hoạt động điện của tim."
+        ],
+        "echo.md": [
+          "Bài siêu âm tim đối chiếu hình ảnh cấu trúc với tín hiệu điện ECG."
+        ]
+      }
+    },
+    {
+      "id": "q-05-1",
+      "split": "dev",
+      "question": "dien tam do ghi hoat dong nao",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "ecg.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "ecg.md": [
+          "Điện tâm đồ (ECG) ghi hoạt động điện của tim."
+        ]
+      }
+    },
+    {
+      "id": "q-05-2",
+      "split": "test",
+      "question": "Công cụ nào biểu diễn tín hiệu điện của tim trên giấy?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "ecg.md": 3,
+        "archive.md": 0,
+        "echo.md": 2
+      },
+      "evidence": {
+        "ecg.md": [
+          "Điện tâm đồ (ECG) ghi hoạt động điện của tim."
+        ],
+        "echo.md": [
+          "Bài siêu âm tim đối chiếu hình ảnh cấu trúc với tín hiệu điện ECG."
+        ]
+      }
+    },
+    {
+      "id": "q-06-0",
+      "split": "dev",
+      "question": "Siêu âm tim dùng loại sóng nào?",
+      "tags": [
+        "accents",
+        "literal"
+      ],
+      "relevance": {
+        "echo.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "echo.md": [
+          "Siêu âm tim dùng sóng âm để mô tả cấu trúc và chuyển động của tim."
+        ]
+      }
+    },
+    {
+      "id": "q-06-1",
+      "split": "dev",
+      "question": "sieu am tim mo ta cau truc bang gi",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "echo.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "echo.md": [
+          "Siêu âm tim dùng sóng âm để mô tả cấu trúc và chuyển động của tim."
+        ]
+      }
+    },
+    {
+      "id": "q-06-2",
+      "split": "test",
+      "question": "Muốn học hình ảnh chuyển động tim bằng sóng âm thì xem bài nào?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "echo.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "echo.md": [
+          "Siêu âm tim dùng sóng âm để mô tả cấu trúc và chuyển động của tim."
+        ]
+      }
+    },
+    {
+      "id": "q-07-0",
+      "split": "dev",
+      "question": "Insulin do tế bào nào tạo ra?",
+      "tags": [
+        "accents",
+        "literal"
+      ],
+      "relevance": {
+        "insulin.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "insulin.md": [
+          "Insulin là hormone do tế bào beta của tụy tạo ra."
+        ]
+      }
+    },
+    {
+      "id": "q-07-1",
+      "split": "dev",
+      "question": "insulin tu te bao beta cua co quan nao",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "insulin.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "insulin.md": [
+          "Insulin là hormone do tế bào beta của tụy tạo ra."
+        ]
+      }
+    },
+    {
+      "id": "q-07-2",
+      "split": "test",
+      "question": "Hormone được mô hình gắn với tế bào beta là gì?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "insulin.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "insulin.md": [
+          "Insulin là hormone do tế bào beta của tụy tạo ra."
+        ]
+      }
+    },
+    {
+      "id": "q-08-0",
+      "split": "dev",
+      "question": "Glucagon do tế bào nào tạo ra?",
+      "tags": [
+        "accents",
+        "literal"
+      ],
+      "relevance": {
+        "glucagon.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "glucagon.md": [
+          "Glucagon là hormone do tế bào alpha của tụy tạo ra."
+        ]
+      }
+    },
+    {
+      "id": "q-08-1",
+      "split": "dev",
+      "question": "glucagon tu te bao alpha o dau",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "glucagon.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "glucagon.md": [
+          "Glucagon là hormone do tế bào alpha của tụy tạo ra."
+        ]
+      }
+    },
+    {
+      "id": "q-08-2",
+      "split": "test",
+      "question": "Tế bào alpha tạo hormone nào trong thẻ học?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "glucagon.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "glucagon.md": [
+          "Glucagon là hormone do tế bào alpha của tụy tạo ra."
+        ]
+      }
+    },
+    {
+      "id": "q-09-0",
+      "split": "dev",
+      "question": "Synapse là vùng gì?",
+      "tags": [
+        "accents",
+        "literal"
+      ],
+      "relevance": {
+        "synapse.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "synapse.md": [
+          "Synapse là vùng tiếp nối truyền tín hiệu giữa các tế bào thần kinh."
+        ]
+      }
+    },
+    {
+      "id": "q-09-1",
+      "split": "dev",
+      "question": "synapse truyen tin hieu giua cac te bao nao",
+      "tags": [
+        "no_accents"
+      ],
+      "relevance": {
+        "synapse.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "synapse.md": [
+          "Synapse là vùng tiếp nối truyền tín hiệu giữa các tế bào thần kinh."
+        ]
+      }
+    },
+    {
+      "id": "q-09-2",
+      "split": "test",
+      "question": "Chỗ tiếp nối trao đổi tín hiệu giữa neuron được gọi là gì?",
+      "tags": [
+        "paraphrase"
+      ],
+      "relevance": {
+        "synapse.md": 3,
+        "archive.md": 0
+      },
+      "evidence": {
+        "synapse.md": [
+          "Synapse là vùng tiếp nối truyền tín hiệu giữa các tế bào thần kinh."
+        ]
+      }
+    },
+    {
+      "id": "multi-0",
+      "split": "dev",
+      "question": "So sánh vai trò hồng cầu RBC và bạch cầu WBC trong các thẻ học.",
+      "tags": [
+        "multi_source",
+        "paraphrase"
+      ],
+      "relevance": {
+        "rbc.md": 3,
+        "wbc.md": 3
+      },
+      "evidence": {
+        "rbc.md": [
+          "Hồng cầu (RBC) vận chuyển oxy nhờ hemoglobin."
+        ],
+        "wbc.md": [
+          "Bạch cầu (WBC) tham gia bảo vệ miễn dịch."
+        ]
+      }
+    },
+    {
+      "id": "multi-1",
+      "split": "test",
+      "question": "ECG và siêu âm tim khác nhau về thông tin được ghi như thế nào?",
+      "tags": [
+        "multi_source",
+        "paraphrase"
+      ],
+      "relevance": {
+        "ecg.md": 3,
+        "echo.md": 3
+      },
+      "evidence": {
+        "ecg.md": [
+          "Điện tâm đồ (ECG) ghi hoạt động điện của tim."
+        ],
+        "echo.md": [
+          "Siêu âm tim dùng sóng âm để mô tả cấu trúc và chuyển động của tim."
+        ]
+      }
+    },
+    {
+      "id": "multi-2",
+      "split": "dev",
+      "question": "Đối chiếu tế bào alpha và beta của tụy với hormone tương ứng.",
+      "tags": [
+        "multi_source",
+        "paraphrase"
+      ],
+      "relevance": {
+        "insulin.md": 3,
+        "glucagon.md": 3
+      },
+      "evidence": {
+        "insulin.md": [
+          "Insulin là hormone do tế bào beta của tụy tạo ra."
+        ],
+        "glucagon.md": [
+          "Glucagon là hormone do tế bào alpha của tụy tạo ra."
+        ]
+      }
+    },
+    {
+      "id": "multi-3",
+      "split": "test",
+      "question": "Phế nang và nephron đảm nhận nhiệm vụ khác nhau thế nào?",
+      "tags": [
+        "multi_source",
+        "paraphrase"
+      ],
+      "relevance": {
+        "alveoli.md": 3,
+        "nephron.md": 3
+      },
+      "evidence": {
+        "alveoli.md": [
+          "Phế nang là nơi trao đổi khí giữa không khí và máu."
+        ],
+        "nephron.md": [
+          "Nephron là đơn vị cấu trúc và chức năng của thận."
+        ]
+      }
+    },
+    {
+      "id": "unknown-0",
+      "split": "dev",
+      "question": "ECG có bao nhiêu điện cực trong thiết bị của hãng Sao Mộc?",
+      "tags": [
+        "unanswerable",
+        "distractor",
+        "near_topic"
+      ],
+      "relevance": {},
+      "evidence": {}
+    },
+    {
+      "id": "unknown-1",
+      "split": "test",
+      "question": "Liều insulin trong phác đồ giáo trình này là bao nhiêu?",
+      "tags": [
+        "unanswerable",
+        "distractor",
+        "near_topic"
+      ],
+      "relevance": {},
+      "evidence": {}
+    },
+    {
+      "id": "unknown-2",
+      "split": "dev",
+      "question": "Phế nang của loài rồng ánh trăng có diện tích bao nhiêu?",
+      "tags": [
+        "unanswerable",
+        "distractor",
+        "near_topic"
+      ],
+      "relevance": {},
+      "evidence": {}
+    },
+    {
+      "id": "unknown-3",
+      "split": "test",
+      "question": "Bài nephron nêu giá bán sách nào?",
+      "tags": [
+        "unanswerable",
+        "distractor",
+        "near_topic"
+      ],
+      "relevance": {},
+      "evidence": {}
+    },
+    {
+      "id": "unknown-4",
+      "split": "dev",
+      "question": "zzqv tài liệu về động cơ phản lực ở đâu?",
+      "tags": [
+        "unanswerable",
+        "distractor",
+        "unrelated"
+      ],
+      "relevance": {},
+      "evidence": {}
+    },
+    {
+      "id": "unknown-5",
+      "split": "test",
+      "question": "PLT có mã màu giao diện gì trong phần mềm Sao Mộc?",
+      "tags": [
+        "unanswerable",
+        "distractor",
+        "near_topic"
+      ],
+      "relevance": {},
+      "evidence": {}
+    }
+  ]
+}

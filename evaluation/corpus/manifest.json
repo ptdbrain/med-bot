@@ -1,0 +1,1089 @@
+{
+  "documents": {
+    "tuanhoan": {
+      "path": "tests/fixtures/rag/source/vi_tuan_hoan.md",
+      "language": "vi",
+      "title": "Hệ tuần hoàn và chu chuyển tim",
+      "split": "dev",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "117d8c8c1fa10778adf14806e4c5af23d2fd380ad3e2570a958f0b499bae536f"
+    },
+    "than": {
+      "path": "tests/fixtures/rag/source/vi_than_loc.md",
+      "language": "vi",
+      "title": "Thận và quá trình lọc máu",
+      "split": "dev",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "ade9d68ffdc1f29c80ea4604995a201d80f5980ad540236bd718816842dd52ec"
+    },
+    "hohap": {
+      "path": "tests/fixtures/rag/source/vi_ho_hap.md",
+      "language": "vi",
+      "title": "Sinh lý hô hấp",
+      "split": "dev",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "91dcf1297bb9b0508f088a4a5e97befbbf4800d162881d782132dba8435d2741"
+    },
+    "miendich": {
+      "path": "tests/fixtures/rag/source/vi_mien_dich.md",
+      "language": "vi",
+      "title": "Miễn dịch cơ bản",
+      "split": "dev",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "98a8770009878eafa9e1e3f92e5c7cd2ec25a1f8b092ac654b32d39a4a08059f"
+    },
+    "ap": {
+      "path": "tests/fixtures/rag/source/en_action_potential.md",
+      "language": "en",
+      "title": "Neuron Action Potential",
+      "split": "dev",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "7a8799c80e37e01dd816a61395a56e5db02a629c5d8814db223b2b7a048b20b2"
+    },
+    "ca": {
+      "path": "tests/fixtures/rag/source/en_calcium_bone.md",
+      "language": "en",
+      "title": "Calcium Balance and Bone",
+      "split": "dev",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "a9b5b490b530c78f7a877f78ec0c16e8a430a9bf39761f33cf8128f626749640"
+    },
+    "liver": {
+      "path": "tests/fixtures/rag/source/en_liver.md",
+      "language": "en",
+      "title": "Liver Functions",
+      "split": "dev",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "a9140b185f8446e012e28dd64c575035380deaade7a81e17bfc5930a4b400ced"
+    },
+    "muscle": {
+      "path": "tests/fixtures/rag/source/en_muscle.md",
+      "language": "en",
+      "title": "Skeletal Muscle Contraction",
+      "split": "dev",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "6836068ddc36ac7f661c6259cca2dcb11188122ef741eb67014bd5595abba309"
+    },
+    "tieuhoa": {
+      "path": "tests/fixtures/rag/source/vi_tieu_hoa.md",
+      "language": "vi",
+      "title": "Sinh lý tiêu hóa",
+      "split": "test",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "b9ea0546c8590c9b603356be9544ee073d3c1aea1bb234602f653375407ec61e"
+    },
+    "giap": {
+      "path": "tests/fixtures/rag/source/vi_tuyen_giap.md",
+      "language": "vi",
+      "title": "Tuyến giáp và trục điều hòa",
+      "split": "test",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "7fab48b82b04b7e89957b1b151640e3a694627ced3ec0b17e633a76f7753d362"
+    },
+    "pk": {
+      "path": "tests/fixtures/rag/source/en_pharmacokinetics.md",
+      "language": "en",
+      "title": "Pharmacokinetics Basics",
+      "split": "test",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "eeda23995ec5a35b2204c01cba7984226f9a143195b69625629e7ad7efcbb20b"
+    },
+    "acid": {
+      "path": "tests/fixtures/rag/source/en_acid_base.md",
+      "language": "en",
+      "title": "Acid-Base Physiology",
+      "split": "test",
+      "rights": "self-authored synthetic content; free to use in this project",
+      "sha256": "ac3eb33f3fa38efbb224531d0a4a987039ebed0e391d734fd5a18e86a03fa339"
+    }
+  },
+  "evidence": {
+    "tuanhoan-e1": {
+      "doc_id": "tuanhoan",
+      "quote": "Tim người có bốn buồng: hai tâm nhĩ và hai tâm thất.",
+      "span": [
+        166,
+        218
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tuanhoan-e2": {
+      "doc_id": "tuanhoan",
+      "quote": "Van hai lá nằm giữa tâm nhĩ trái và tâm thất trái",
+      "span": [
+        219,
+        268
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tuanhoan-e3": {
+      "doc_id": "tuanhoan",
+      "quote": "van ba lá nằm giữa tâm nhĩ phải và tâm thất phải",
+      "span": [
+        274,
+        322
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tuanhoan-e4": {
+      "doc_id": "tuanhoan",
+      "quote": "một chu chuyển tim kéo dài khoảng 0,8 giây",
+      "span": [
+        372,
+        414
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tuanhoan-e5": {
+      "doc_id": "tuanhoan",
+      "quote": "tâm thất co khoảng 0,3 giây và giãn khoảng 0,5 giây",
+      "span": [
+        438,
+        489
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tuanhoan-e6": {
+      "doc_id": "tuanhoan",
+      "quote": "Cung lượng tim bằng thể tích tống máu nhân với tần số tim.",
+      "span": [
+        527,
+        585
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "tuanhoan-e7": {
+      "doc_id": "tuanhoan",
+      "quote": "cung lượng tim khoảng 5 lít mỗi phút",
+      "span": [
+        617,
+        653
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "tuanhoan-e8": {
+      "doc_id": "tuanhoan",
+      "quote": "Thể tích tống máu lúc nghỉ khoảng 70 mL mỗi nhát bóp.",
+      "span": [
+        655,
+        708
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "tuanhoan-e9": {
+      "doc_id": "tuanhoan",
+      "quote": "Nút xoang nhĩ là chủ nhịp tự nhiên của tim, phát xung khoảng 60–100 lần mỗi phút.",
+      "span": [
+        742,
+        823
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "tuanhoan-e10": {
+      "doc_id": "tuanhoan",
+      "quote": "Động mạch vành cung cấp máu nuôi cơ tim.",
+      "span": [
+        824,
+        864
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "than-e1": {
+      "doc_id": "than",
+      "quote": "Mỗi quả thận có khoảng một triệu nephron.",
+      "span": [
+        165,
+        206
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "than-e2": {
+      "doc_id": "than",
+      "quote": "Mức lọc cầu thận (GFR) bình thường ở người trưởng thành khoảng 125 mL mỗi phút.",
+      "span": [
+        207,
+        286
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "than-e3": {
+      "doc_id": "than",
+      "quote": "Mỗi ngày cầu thận lọc khoảng 180 lít dịch, nhưng chỉ khoảng 1,5 lít được thải thành nước tiểu.",
+      "span": [
+        311,
+        405
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "than-e4": {
+      "doc_id": "than",
+      "quote": "Ống lượn gần tái hấp thu khoảng 65% natri và nước đã lọc.",
+      "span": [
+        406,
+        463
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "than-e5": {
+      "doc_id": "than",
+      "quote": "Hormone chống bài niệu (ADH) làm tăng tái hấp thu nước ở ống góp.",
+      "span": [
+        507,
+        572
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "than-e6": {
+      "doc_id": "than",
+      "quote": "Aldosterone làm tăng tái hấp thu natri và bài tiết kali ở ống lượn xa.",
+      "span": [
+        573,
+        643
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "than-e7": {
+      "doc_id": "than",
+      "quote": "Thận tiết erythropoietin để kích thích tủy xương sản xuất hồng cầu.",
+      "span": [
+        644,
+        711
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "than-e8": {
+      "doc_id": "than",
+      "quote": "| Glucose | Có | Tái hấp thu gần như hoàn toàn ở ống lượn gần |",
+      "span": [
+        807,
+        870
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "hohap-e1": {
+      "doc_id": "hohap",
+      "quote": "Thể tích khí lưu thông khi thở bình thường khoảng 500 mL.",
+      "span": [
+        151,
+        208
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "hohap-e2": {
+      "doc_id": "hohap",
+      "quote": "Dung tích sống của người trưởng thành khoảng 4,6 lít.",
+      "span": [
+        209,
+        262
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "hohap-e3": {
+      "doc_id": "hohap",
+      "quote": "Tần số thở bình thường ở người lớn khoảng 12–20 lần mỗi phút.",
+      "span": [
+        263,
+        324
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "hohap-e4": {
+      "doc_id": "hohap",
+      "quote": "Trao đổi khí diễn ra ở phế nang, nơi oxy khuếch tán vào máu và CO2 khuếch tán ra ngoài.",
+      "span": [
+        343,
+        430
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "hohap-e5": {
+      "doc_id": "hohap",
+      "quote": "Cơ hoành là cơ hô hấp chính khi hít vào.",
+      "span": [
+        471,
+        511
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "hohap-e6": {
+      "doc_id": "hohap",
+      "quote": "Surfactant do tế bào phế nang type II tiết ra làm giảm sức căng bề mặt.",
+      "span": [
+        514,
+        585
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "hohap-e7": {
+      "doc_id": "hohap",
+      "quote": "Trung tâm hô hấp nằm ở hành não.",
+      "span": [
+        588,
+        620
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "hohap-e8": {
+      "doc_id": "hohap",
+      "quote": "Khoảng 98% oxy trong máu được vận chuyển nhờ hemoglobin.",
+      "span": [
+        623,
+        679
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "miendich-e1": {
+      "doc_id": "miendich",
+      "quote": "Tế bào lympho B biệt hóa thành tương bào để sản xuất kháng thể.",
+      "span": [
+        149,
+        212
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "miendich-e2": {
+      "doc_id": "miendich",
+      "quote": "Cơ thể người có năm lớp kháng thể: IgG, IgA, IgM, IgE và IgD.",
+      "span": [
+        213,
+        274
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "miendich-e3": {
+      "doc_id": "miendich",
+      "quote": "IgM là kháng thể xuất hiện sớm nhất trong đáp ứng miễn dịch nguyên phát.",
+      "span": [
+        275,
+        347
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "miendich-e4": {
+      "doc_id": "miendich",
+      "quote": "IgG là lớp kháng thể duy nhất qua được nhau thai.",
+      "span": [
+        348,
+        397
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "miendich-e5": {
+      "doc_id": "miendich",
+      "quote": "IgE tham gia phản ứng dị ứng và gắn lên tế bào mast.",
+      "span": [
+        436,
+        488
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "miendich-e6": {
+      "doc_id": "miendich",
+      "quote": "Tế bào T hỗ trợ mang dấu ấn CD4, còn tế bào T gây độc mang dấu ấn CD8.",
+      "span": [
+        489,
+        559
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "miendich-e7": {
+      "doc_id": "miendich",
+      "quote": "Bạch cầu trung tính là tế bào đầu tiên đến ổ viêm cấp.",
+      "span": [
+        560,
+        614
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "miendich-e8": {
+      "doc_id": "miendich",
+      "quote": "Vắc-xin tạo trí nhớ miễn dịch mà không gây bệnh.",
+      "span": [
+        638,
+        686
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "ap-e1": {
+      "doc_id": "ap",
+      "quote": "The resting membrane potential of a typical neuron is about -70 mV.",
+      "span": [
+        168,
+        235
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "ap-e2": {
+      "doc_id": "ap",
+      "quote": "An action potential is triggered when the membrane reaches a threshold of about -55 mV.",
+      "span": [
+        236,
+        323
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "ap-e3": {
+      "doc_id": "ap",
+      "quote": "Depolarization is caused by the opening of voltage-gated sodium channels and Na+ influx.",
+      "span": [
+        342,
+        430
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "ap-e4": {
+      "doc_id": "ap",
+      "quote": "Repolarization follows as voltage-gated potassium channels open and K+ leaves the cell.",
+      "span": [
+        431,
+        518
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "ap-e5": {
+      "doc_id": "ap",
+      "quote": "The sodium-potassium pump moves 3 Na+ out and 2 K+ in for each ATP.",
+      "span": [
+        567,
+        634
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "ap-e6": {
+      "doc_id": "ap",
+      "quote": "During the absolute refractory period no second action potential can be generated.",
+      "span": [
+        635,
+        717
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "ap-e7": {
+      "doc_id": "ap",
+      "quote": "Myelin increases conduction velocity through saltatory conduction between nodes of Ranvier.",
+      "span": [
+        743,
+        834
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "ap-e8": {
+      "doc_id": "ap",
+      "quote": "Large myelinated fibers can conduct at up to about 120 m/s.",
+      "span": [
+        835,
+        894
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "ca-e1": {
+      "doc_id": "ca",
+      "quote": "About 99% of the body's calcium is stored in bone.",
+      "span": [
+        156,
+        206
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "ca-e2": {
+      "doc_id": "ca",
+      "quote": "Normal total serum calcium is about 8.5–10.5 mg/dL.",
+      "span": [
+        207,
+        258
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "ca-e3": {
+      "doc_id": "ca",
+      "quote": "Parathyroid hormone (PTH) raises blood calcium by increasing bone resorption.",
+      "span": [
+        284,
+        361
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "ca-e4": {
+      "doc_id": "ca",
+      "quote": "PTH also stimulates the kidney to form calcitriol, the active form of vitamin D.",
+      "span": [
+        362,
+        442
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "ca-e5": {
+      "doc_id": "ca",
+      "quote": "Calcitriol increases intestinal absorption of calcium.",
+      "span": [
+        489,
+        543
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "ca-e6": {
+      "doc_id": "ca",
+      "quote": "Calcitonin lowers blood calcium by inhibiting osteoclasts.",
+      "span": [
+        544,
+        602
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "ca-e7": {
+      "doc_id": "ca",
+      "quote": "Osteoblasts build new bone matrix, while osteoclasts resorb bone.",
+      "span": [
+        619,
+        684
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "ca-e8": {
+      "doc_id": "ca",
+      "quote": "About 40% of serum calcium is bound to albumin.",
+      "span": [
+        685,
+        732
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "liver-e1": {
+      "doc_id": "liver",
+      "quote": "The liver synthesizes albumin, the main protein that maintains plasma oncotic pressure.",
+      "span": [
+        158,
+        245
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "liver-e2": {
+      "doc_id": "liver",
+      "quote": "Hepatocytes conjugate bilirubin with glucuronic acid, making it water soluble.",
+      "span": [
+        246,
+        324
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "liver-e3": {
+      "doc_id": "liver",
+      "quote": "The liver stores glucose as glycogen and releases it between meals.",
+      "span": [
+        341,
+        408
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "liver-e4": {
+      "doc_id": "liver",
+      "quote": "The urea cycle in the liver converts toxic ammonia into urea.",
+      "span": [
+        409,
+        470
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "liver-e5": {
+      "doc_id": "liver",
+      "quote": "Most clotting factors, including fibrinogen and prothrombin, are made in the liver.",
+      "span": [
+        526,
+        609
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "liver-e6": {
+      "doc_id": "liver",
+      "quote": "The liver receives about 75% of its blood flow from the portal vein.",
+      "span": [
+        610,
+        678
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "liver-e7": {
+      "doc_id": "liver",
+      "quote": "Kupffer cells are resident macrophages of the liver.",
+      "span": [
+        699,
+        751
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "liver-e8": {
+      "doc_id": "liver",
+      "quote": "Bile salts are made from cholesterol in hepatocytes.",
+      "span": [
+        752,
+        804
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "muscle-e1": {
+      "doc_id": "muscle",
+      "quote": "The sarcomere is the basic contractile unit of skeletal muscle.",
+      "span": [
+        162,
+        225
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "muscle-e2": {
+      "doc_id": "muscle",
+      "quote": "Contraction occurs when myosin heads pull actin filaments toward the center of the sarcomere.",
+      "span": [
+        226,
+        319
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "muscle-e3": {
+      "doc_id": "muscle",
+      "quote": "Calcium released from the sarcoplasmic reticulum binds troponin C.",
+      "span": [
+        341,
+        407
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "muscle-e4": {
+      "doc_id": "muscle",
+      "quote": "ATP binding is required for myosin to detach from actin.",
+      "span": [
+        408,
+        464
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "muscle-e5": {
+      "doc_id": "muscle",
+      "quote": "Acetylcholine released at the neuromuscular junction triggers the muscle action potential.",
+      "span": [
+        513,
+        603
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "muscle-e6": {
+      "doc_id": "muscle",
+      "quote": "Type I fibers are slow-twitch and resist fatigue, while type II fibers are fast-twitch.",
+      "span": [
+        604,
+        691
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "muscle-e7": {
+      "doc_id": "muscle",
+      "quote": "Creatine phosphate regenerates ATP during the first seconds of intense exercise.",
+      "span": [
+        704,
+        784
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "muscle-e8": {
+      "doc_id": "muscle",
+      "quote": "Rigor mortis occurs because ATP is no longer available to release myosin from actin.",
+      "span": [
+        785,
+        869
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "tieuhoa-e1": {
+      "doc_id": "tieuhoa",
+      "quote": "Amylase nước bọt bắt đầu tiêu hóa tinh bột ngay trong miệng.",
+      "span": [
+        155,
+        215
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tieuhoa-e2": {
+      "doc_id": "tieuhoa",
+      "quote": "Pepsin hoạt động tốt nhất trong môi trường acid với pH khoảng 1,5–3,5.",
+      "span": [
+        216,
+        286
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tieuhoa-e3": {
+      "doc_id": "tieuhoa",
+      "quote": "Tế bào thành của dạ dày tiết acid hydrochloric và yếu tố nội.",
+      "span": [
+        287,
+        348
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tieuhoa-e4": {
+      "doc_id": "tieuhoa",
+      "quote": "Yếu tố nội cần cho hấp thu vitamin B12 ở hồi tràng.",
+      "span": [
+        349,
+        400
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "tieuhoa-e5": {
+      "doc_id": "tieuhoa",
+      "quote": "Ruột non dài khoảng 6 mét và là nơi hấp thu phần lớn chất dinh dưỡng.",
+      "span": [
+        431,
+        500
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "tieuhoa-e6": {
+      "doc_id": "tieuhoa",
+      "quote": "Nhung mao và vi nhung mao làm tăng diện tích bề mặt hấp thu của ruột non.",
+      "span": [
+        501,
+        574
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "tieuhoa-e7": {
+      "doc_id": "tieuhoa",
+      "quote": "Mật do gan sản xuất và dự trữ ở túi mật, giúp nhũ tương hóa lipid.",
+      "span": [
+        598,
+        664
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "tieuhoa-e8": {
+      "doc_id": "tieuhoa",
+      "quote": "Lipase tụy phân giải triglyceride thành acid béo và monoglyceride.",
+      "span": [
+        665,
+        731
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "giap-e1": {
+      "doc_id": "giap",
+      "quote": "Tuyến giáp tiết hai hormone chính là thyroxine (T4) và triiodothyronine (T3).",
+      "span": [
+        163,
+        240
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "giap-e2": {
+      "doc_id": "giap",
+      "quote": "Khoảng 80% hormone do tuyến giáp tiết ra là T4.",
+      "span": [
+        241,
+        288
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "giap-e3": {
+      "doc_id": "giap",
+      "quote": "T3 có hoạt tính sinh học mạnh hơn T4.",
+      "span": [
+        289,
+        326
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "giap-e4": {
+      "doc_id": "giap",
+      "quote": "Iod là nguyên liệu cần thiết để tổng hợp hormone giáp.",
+      "span": [
+        327,
+        381
+      ],
+      "page": 1,
+      "language": "vi"
+    },
+    "giap-e5": {
+      "doc_id": "giap",
+      "quote": "TSH do tuyến yên trước tiết ra kích thích tuyến giáp.",
+      "span": [
+        442,
+        495
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "giap-e6": {
+      "doc_id": "giap",
+      "quote": "TRH từ vùng dưới đồi kích thích tuyến yên tiết TSH.",
+      "span": [
+        496,
+        547
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "giap-e7": {
+      "doc_id": "giap",
+      "quote": "Nồng độ hormone giáp cao ức chế ngược tiết TRH và TSH.",
+      "span": [
+        548,
+        602
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "giap-e8": {
+      "doc_id": "giap",
+      "quote": "Tế bào C của tuyến giáp tiết calcitonin.",
+      "span": [
+        619,
+        659
+      ],
+      "page": 2,
+      "language": "vi"
+    },
+    "pk-e1": {
+      "doc_id": "pk",
+      "quote": "Half-life is the time needed for the plasma concentration of a drug to fall by 50%.",
+      "span": [
+        167,
+        250
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "pk-e2": {
+      "doc_id": "pk",
+      "quote": "steady state is reached after about 4 to 5 half-lives",
+      "span": [
+        281,
+        334
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "pk-e3": {
+      "doc_id": "pk",
+      "quote": "Intravenous administration has a bioavailability of 100%.",
+      "span": [
+        357,
+        414
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "pk-e4": {
+      "doc_id": "pk",
+      "quote": "First-pass metabolism in the liver can reduce the bioavailability of oral drugs.",
+      "span": [
+        415,
+        495
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "pk-e5": {
+      "doc_id": "pk",
+      "quote": "Volume of distribution relates the amount of drug in the body to its plasma concentration.",
+      "span": [
+        546,
+        636
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "pk-e6": {
+      "doc_id": "pk",
+      "quote": "Most drugs are eliminated by first-order kinetics, where a constant fraction is removed per unit time.",
+      "span": [
+        637,
+        739
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "pk-e7": {
+      "doc_id": "pk",
+      "quote": "Clearance is the volume of plasma cleared of drug per unit time.",
+      "span": [
+        770,
+        834
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "pk-e8": {
+      "doc_id": "pk",
+      "quote": "Many drugs are metabolized by cytochrome P450 enzymes in the liver.",
+      "span": [
+        835,
+        902
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "acid-e1": {
+      "doc_id": "acid",
+      "quote": "Normal arterial blood pH is 7.35 to 7.45.",
+      "span": [
+        159,
+        200
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "acid-e2": {
+      "doc_id": "acid",
+      "quote": "The bicarbonate buffer system is the main extracellular buffer.",
+      "span": [
+        201,
+        264
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "acid-e3": {
+      "doc_id": "acid",
+      "quote": "The lungs regulate acid-base balance by changing the elimination of CO2.",
+      "span": [
+        288,
+        360
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "acid-e4": {
+      "doc_id": "acid",
+      "quote": "The kidneys regulate acid-base balance by reabsorbing bicarbonate and excreting H+.",
+      "span": [
+        361,
+        444
+      ],
+      "page": 1,
+      "language": "en"
+    },
+    "acid-e5": {
+      "doc_id": "acid",
+      "quote": "| PaCO2 | 35–45 mmHg |",
+      "span": [
+        554,
+        576
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "acid-e6": {
+      "doc_id": "acid",
+      "quote": "| HCO3- | 22–26 mmol/L |",
+      "span": [
+        577,
+        601
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "acid-e7": {
+      "doc_id": "acid",
+      "quote": "In respiratory acidosis the primary change is a rise in PaCO2.",
+      "span": [
+        628,
+        690
+      ],
+      "page": 2,
+      "language": "en"
+    },
+    "acid-e8": {
+      "doc_id": "acid",
+      "quote": "In metabolic acidosis the primary change is a fall in bicarbonate.",
+      "span": [
+        691,
+        757
+      ],
+      "page": 2,
+      "language": "en"
+    }
+  },
+  "schema_version": 1,
+  "provenance": {
+    "synthetic": true,
+    "authored_by": "project (self-authored study notes)",
+    "reviewed": false,
+    "note": "Fake educational content written for testing; not clinical guidance."
+  }
+}
