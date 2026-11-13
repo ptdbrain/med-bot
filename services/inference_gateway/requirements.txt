@@ -1,0 +1,6 @@
+# Gateway process only (install next to the models). The app's own requirements*.txt are separate.
+fastapi>=0.115
+uvicorn>=0.30
+requests>=2.31
+pydantic>=2.7
+# Backends, as needed: requirements-rag.txt (BGE-M3, cross-encoder), requirements-ocr.txt (Tesseract), Ollama.

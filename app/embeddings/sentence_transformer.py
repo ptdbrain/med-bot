@@ -20,6 +20,11 @@ class SentenceTransformerEmbedding(EmbeddingProvider):
         self._model = model
         self.local_files_only = local_files_only
 
+    @property
+    def fingerprint(self) -> str:
+        # Same format as index_manifest.embedding_fingerprint(settings): vectors are L2-normalized, no prefix.
+        return f"sentence-transformers:{self.model_name}:normalized"
+
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
