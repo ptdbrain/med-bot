@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -43,7 +44,10 @@ class DocumentManagementTests(unittest.TestCase):
 
     def test_pipeline_persists_parent_sections_for_expansion(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            service = RAGService(_settings(Path(tmp)))
+            # A small token budget so the section needs several child chunks.
+            service = RAGService(
+                replace(_settings(Path(tmp)), chunk_token_target=60, chunk_token_overlap=10, chunk_token_min=20)
+            )
             service.ingest_file(
                 "stroke.md",
                 ("# FAST\n\n" + ("Face Arm Speech Time là dấu hiệu đột quỵ. " * 25)).encode("utf-8"),
@@ -83,8 +87,12 @@ class DocumentManagementTests(unittest.TestCase):
             vector_ids = {
                 chunk.chunk_id for chunk in service.vector_store.chunks if chunk.metadata.doc_id == second.doc_id
             }
+            listed = service.list_documents()
 
-        self.assertEqual(first.doc_id, second.doc_id)
+        # New chunk settings make a new revision of the same document; the old one is no longer listed.
+        self.assertNotEqual(first.doc_id, second.doc_id)
+        self.assertEqual(first.document_key, second.document_key)
+        self.assertEqual([doc["doc_id"] for doc in listed], [second.doc_id])
         self.assertGreater(len(first_ids), len(second_ids))
         self.assertEqual(second_ids, vector_ids)
         self.assertTrue(first_ids - second_ids)

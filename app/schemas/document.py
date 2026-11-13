@@ -55,6 +55,15 @@ class Chunk:
 
 
 @dataclass
+class ParentSection:
+    """Original text of one section (heading/page run) for parent-child expansion; never merged from chunks."""
+
+    parent_id: str
+    text: str
+    metadata: ChunkMetadata
+
+
+@dataclass
 class SearchResult:
     chunk: Chunk
     score: float

@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  BookOpen,
+  ExternalLink,
   FileStack,
   LoaderCircle,
   Search,
@@ -13,8 +15,11 @@ import { useMemo, useState } from "react";
 import {
   deleteDocument,
   getDocuments,
+  partialPages,
+  rawDocumentUrl,
   type DocumentRecord,
 } from "@/lib/api/documents";
+import { ingestSampleCorpus } from "@/lib/api/ingest";
 
 function DocumentRow({
   document,
@@ -29,6 +34,7 @@ function DocumentRow({
   onDelete: () => void;
   onCancel: () => void;
 }) {
+  const missing = partialPages(document);
   return (
     <div className="data-row">
       <div className="document-name">
@@ -36,6 +42,12 @@ function DocumentRow({
         <span>
           <strong>{document.title}</strong>
           <small>{document.source_path}</small>
+          {missing.length > 0 && (
+            <small className="document-warning">
+              <AlertTriangle size={13} aria-hidden="true" />
+              Xuất bản dù thiếu trang {missing.join(", ")}
+            </small>
+          )}
         </span>
       </div>
       <span className="type-badge">{document.source_type.toUpperCase()}</span>
@@ -60,15 +72,27 @@ function DocumentRow({
             </button>
           </>
         ) : (
-          <button
-            className="icon-button"
-            type="button"
-            onClick={onDelete}
-            aria-label={`Xóa ${document.title}`}
-            title="Xóa tài liệu"
-          >
-            <Trash2 size={16} />
-          </button>
+          <>
+            <a
+              className="icon-button"
+              href={rawDocumentUrl(document.doc_id)}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Mở tệp gốc ${document.title}`}
+              title="Mở tệp gốc"
+            >
+              <ExternalLink size={16} aria-hidden="true" />
+            </a>
+            <button
+              className="icon-button"
+              type="button"
+              onClick={onDelete}
+              aria-label={`Xóa ${document.title}`}
+              title="Xóa tài liệu"
+            >
+              <Trash2 size={16} />
+            </button>
+          </>
         )}
       </div>
     </div>
@@ -79,9 +103,13 @@ export default function DocumentsPage() {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const sample = useMutation({ mutationFn: ingestSampleCorpus });
   const documents = useQuery({
     queryKey: ["documents"],
     queryFn: getDocuments,
+    // After queueing the sample corpus, poll until the first documents are published.
+    refetchInterval: (query) =>
+      sample.isSuccess && !(query.state.data?.total ?? 0) ? 1500 : false,
   });
   const deletion = useMutation({
     mutationFn: deleteDocument,
@@ -164,8 +192,39 @@ export default function DocumentsPage() {
             <p>
               {query
                 ? "Thử từ khóa khác hoặc xóa bộ lọc hiện tại."
-                : "Ingest tài liệu học tập để bắt đầu truy hồi có dẫn nguồn."}
+                : "Ingest tài liệu học tập để bắt đầu truy hồi có dẫn nguồn, hoặc nạp bộ tài liệu mẫu (nội dung giả lập dùng để thử)."}
             </p>
+            {!query && (
+              <div className="empty-actions">
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => sample.mutate()}
+                  disabled={sample.isPending || sample.isSuccess}
+                >
+                  {sample.isPending ? (
+                    <LoaderCircle className="spin" size={16} aria-hidden="true" />
+                  ) : (
+                    <BookOpen size={16} aria-hidden="true" />
+                  )}
+                  Nạp bộ tài liệu mẫu
+                </button>
+                <a className="button button--primary" href="/ingest">
+                  Thêm tài liệu
+                </a>
+              </div>
+            )}
+            {sample.isSuccess && (
+              <p role="status">
+                Đã xếp {sample.data.jobs.length} tệp mẫu vào hàng đợi; tài liệu sẽ xuất hiện khi xử lý xong.
+                Theo dõi tại <a href="/ingest">trang Ingest</a>.
+              </p>
+            )}
+            {sample.isError && (
+              <p className="inline-error" role="alert">
+                {sample.error.message}
+              </p>
+            )}
           </div>
         ) : (
           filtered.map((document) => (

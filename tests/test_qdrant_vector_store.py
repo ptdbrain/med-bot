@@ -37,6 +37,8 @@ class FakeSession:
 
     def _request(self, method: str, url: str, **kwargs) -> FakeResponse:
         self.calls.append({"method": method, "url": url, **kwargs})
+        if url.endswith("/index"):  # payload-index creation always succeeds; scripted responses stay in order
+            return FakeResponse(200, {"result": {"status": "acknowledged"}})
         return self.responses.pop(0)
 
     def get(self, url: str, **kwargs) -> FakeResponse:
@@ -96,6 +98,12 @@ class QdrantVectorStoreTests(unittest.TestCase):
             session.calls[1]["json"],
             {"vectors": {"size": 3, "distance": "Cosine"}},
         )
+        # Revision and chunk filters get keyword payload indexes when the collection is created.
+        index_calls = [call for call in session.calls if call["url"].endswith("/collections/medical/index")]
+        self.assertEqual(
+            [call["json"]["field_name"] for call in index_calls], ["chunk.metadata.doc_id", "chunk.chunk_id"]
+        )
+        self.assertTrue(all(call["json"]["field_schema"] == "keyword" for call in index_calls))
 
     def test_add_chunks_embeds_and_upserts_complete_payload(self) -> None:
         embedding = FakeEmbedding()
@@ -192,8 +200,44 @@ class QdrantVectorStoreTests(unittest.TestCase):
         delete_call = session.calls[1]
         self.assertEqual(delete_call["method"], "POST")
         self.assertTrue(delete_call["url"].endswith("/points/delete"))
-        self.assertTrue(delete_call["params"]["wait"])
+        self.assertEqual(delete_call["params"]["wait"], "true")
         self.assertEqual(len(delete_call["json"]["points"][0]), 36)
+
+    def test_add_chunks_upserts_in_batches(self) -> None:
+        from tests.rag_helpers import FakeQdrant
+
+        fake = FakeQdrant()
+        store = QdrantVectorStore(
+            url="http://qdrant.test:6333",
+            collection="medical",
+            embedding_provider=FakeEmbedding(),
+            vector_size=3,
+            session=fake,
+            write_batch_size=2,
+        )
+        chunks = [Chunk(chunk_id=f"c{i}", text=f"text {i}", metadata=_chunk().metadata) for i in range(5)]
+
+        store.add_chunks(chunks)
+
+        self.assertEqual([call for call in fake.calls if call == ("PUT", "points")], [("PUT", "points")] * 3)
+        self.assertEqual(len(fake.points("medical")), 5)
+
+    def test_existing_chunk_ids_reads_requested_ids_and_scrolls_all(self) -> None:
+        from tests.rag_helpers import FakeQdrant
+
+        fake = FakeQdrant()
+        store = QdrantVectorStore(
+            url="http://qdrant.test:6333",
+            collection="medical",
+            embedding_provider=FakeEmbedding(),
+            vector_size=3,
+            session=fake,
+        )
+        store.add_chunks([Chunk(chunk_id=f"c{i}", text="t", metadata=_chunk().metadata) for i in range(300)])
+
+        self.assertEqual(store.existing_chunk_ids(["c1", "c299", "missing"]), {"c1", "c299"})
+        self.assertEqual(len(store.existing_chunk_ids()), 300)
+        self.assertEqual(store.count, 300)
 
     def test_qdrant_http_failure_mentions_service_url(self) -> None:
         session = FakeSession([FakeResponse(503, {"status": "unavailable"})])

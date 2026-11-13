@@ -1,0 +1,6 @@
+# Optional PaddleOCR adapter (OCR_PROVIDER=paddle). paddlepaddle publishes wheels only for some
+# Python versions; use a Python 3.12/3.13 venv if pip cannot find a wheel. Models download on first use.
+paddlepaddle>=3.0.0
+paddleocr>=3.0.0
+numpy>=1.26
+Pillow>=10.0

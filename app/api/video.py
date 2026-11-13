@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 router = APIRouter(prefix="/video", tags=["video"])
 
@@ -9,7 +10,8 @@ router = APIRouter(prefix="/video", tags=["video"])
 async def ingest_video(request: Request, file: UploadFile = File(...)) -> dict:
     content = await file.read()
     try:
-        result, transcription = request.app.state.rag_service.ingest_video(
+        result, transcription = await run_in_threadpool(
+            request.app.state.rag_service.ingest_video,
             file.filename or "video.mp4",
             content,
         )

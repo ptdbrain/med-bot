@@ -4,7 +4,7 @@ import json
 import math
 import sqlite3
 import struct
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -118,10 +118,21 @@ class SQLiteDenseVectorStore:
                     rows,
                 )
 
-    def existing_chunk_ids(self) -> set[str]:
+    def existing_chunk_ids(self, chunk_ids: Iterable[str] | None = None) -> set[str]:
         with self._connect() as connection:
-            rows = connection.execute("SELECT chunk_id FROM dense_vectors").fetchall()
-        return {str(row[0]) for row in rows}
+            if chunk_ids is None:
+                rows = connection.execute("SELECT chunk_id FROM dense_vectors").fetchall()
+                return {str(row[0]) for row in rows}
+            wanted = list(dict.fromkeys(chunk_ids))
+            present: set[str] = set()
+            for start in range(0, len(wanted), 500):
+                batch = wanted[start : start + 500]
+                placeholders = ",".join("?" * len(batch))
+                rows = connection.execute(
+                    f"SELECT chunk_id FROM dense_vectors WHERE chunk_id IN ({placeholders})", batch
+                ).fetchall()
+                present.update(str(row[0]) for row in rows)
+            return present
 
     def delete_chunks(self, chunk_ids: list[str]) -> None:
         if not chunk_ids:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
   FileText,
@@ -11,13 +11,20 @@ import {
   Mic2,
   Video,
 } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
+import { ExtractionSummary } from "@/features/ingest/extraction-summary";
+import { IngestJobPanel, RecentJobs } from "@/features/ingest/ingest-status";
 import {
+  cancelIngestJob,
+  getIngestJob,
   ingestUrl,
+  type IngestJob,
   type IngestResult,
-  uploadDocument,
-  uploadMedia,
+  isJobFinished,
+  listIngestJobs,
+  retryIngestJob,
+  submitIngestJob,
 } from "@/lib/api/ingest";
 
 type SourceKind = "document" | "url" | "image" | "audio" | "video";
@@ -70,37 +77,100 @@ export default function IngestPage() {
   const [kind, setKind] = useState<SourceKind>("document");
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
 
-  const mutation = useMutation({
-    mutationFn: async (): Promise<IngestResult> => {
-      if (kind === "url") return ingestUrl(url.trim());
-      if (!file) throw new Error("Hãy chọn một tệp trước khi ingest.");
-      if (kind === "document") return uploadDocument(file);
-      return uploadMedia(file, kind);
-    },
-    onSuccess: async () => {
-      await Promise.all([
+  const refreshLibrary = useCallback(
+    () =>
+      Promise.all([
         queryClient.invalidateQueries({ queryKey: ["documents"] }),
         queryClient.invalidateQueries({ queryKey: ["health"] }),
-      ]);
+      ]),
+    [queryClient],
+  );
+
+  // URLs stay synchronous (bounded fetch); files go through the job queue.
+  const urlIngest = useMutation({
+    mutationFn: (): Promise<IngestResult> => ingestUrl(url.trim()),
+    onSuccess: refreshLibrary,
+  });
+  const submission = useMutation({
+    mutationFn: () => {
+      if (!file || kind === "url") throw new Error("Hãy chọn một tệp trước khi ingest.");
+      return submitIngestJob(file, kind);
+    },
+    onSuccess: async (created) => {
+      setActiveJobId(created.job_id);
+      await queryClient.invalidateQueries({ queryKey: ["ingest-jobs"] });
     },
   });
 
+  const activeJob = useQuery({
+    queryKey: ["ingest-job", activeJobId],
+    queryFn: () => getIngestJob(activeJobId!),
+    enabled: activeJobId !== null,
+    refetchInterval: (query) => {
+      const data = query.state.data as IngestJob | undefined;
+      return data && isJobFinished(data) ? false : 1000;
+    },
+  });
+  const recentJobs = useQuery({
+    queryKey: ["ingest-jobs"],
+    queryFn: () => listIngestJobs(8),
+    refetchInterval: (query) => {
+      const jobs = (query.state.data as { jobs: IngestJob[] } | undefined)?.jobs ?? [];
+      return jobs.some((job) => !isJobFinished(job)) ? 3000 : false;
+    },
+  });
+
+  const jobAction = useMutation({
+    mutationFn: ({ action, jobId }: { action: "cancel" | "retry" | "publish"; jobId: string }) =>
+      action === "cancel"
+        ? cancelIngestJob(jobId)
+        : retryIngestJob(jobId, action === "publish" ? { allowPartial: true } : {}),
+    onSuccess: async (job) => {
+      queryClient.setQueryData(["ingest-job", job.job_id], job);
+      await queryClient.invalidateQueries({ queryKey: ["ingest-jobs"] });
+    },
+  });
+
+  // When the watched job publishes, the library and health counts change.
+  const finishedStatus = useRef<string | null>(null);
+  const job = activeJob.data;
+  useEffect(() => {
+    if (!job || !isJobFinished(job) || finishedStatus.current === `${job.job_id}:${job.status}`) return;
+    finishedStatus.current = `${job.job_id}:${job.status}`;
+    void queryClient.invalidateQueries({ queryKey: ["ingest-jobs"] });
+    if (job.status === "completed") void refreshLibrary();
+  }, [job, queryClient, refreshLibrary]);
+
   const selected = sourceTypes.find((source) => source.kind === kind)!;
+  const pending = kind === "url" ? urlIngest.isPending : submission.isPending;
+  const error = kind === "url" ? urlIngest.error : submission.error;
+  const running = job !== undefined && !isJobFinished(job);
 
   function selectKind(nextKind: SourceKind) {
     setKind(nextKind);
     setFile(null);
     setUrl("");
-    mutation.reset();
+    urlIngest.reset();
+    submission.reset();
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (kind === "url" && !url.trim()) return;
-    if (kind !== "url" && !file) return;
-    mutation.mutate();
+    if (kind === "url") {
+      if (url.trim()) urlIngest.mutate();
+      return;
+    }
+    if (file) submission.mutate();
   }
+
+  const stepActive = [
+    true,
+    kind === "url" ? Boolean(url.trim()) : Boolean(file) || activeJobId !== null,
+    running || job?.status === "completed" || urlIngest.isSuccess,
+    job?.status === "completed" || urlIngest.isSuccess,
+  ];
 
   return (
     <main className="workspace-page">
@@ -117,11 +187,7 @@ export default function IngestPage() {
           (step, index) => (
             <li
               key={step}
-              className={
-                mutation.isSuccess || index === 0
-                  ? "stepper__item--active"
-                  : ""
-              }
+              className={stepActive[index] ? "stepper__item--active" : ""}
             >
               <span>{index + 1}</span>
               {step}
@@ -192,40 +258,78 @@ export default function IngestPage() {
           <button
             className="button button--primary"
             type="submit"
-            disabled={
-              mutation.isPending ||
-              (kind === "url" ? !url.trim() : !file)
-            }
+            disabled={pending || (kind === "url" ? !url.trim() : !file)}
           >
-            {mutation.isPending ? (
+            {pending ? (
               <LoaderCircle className="spin" size={16} aria-hidden="true" />
             ) : (
               <FileText size={16} aria-hidden="true" />
             )}
-            {mutation.isPending ? "Đang xử lý" : "Ingest và lập chỉ mục"}
+            {pending
+              ? kind === "url"
+                ? "Đang xử lý"
+                : "Đang tải lên"
+              : kind === "url"
+                ? "Ingest và lập chỉ mục"
+                : "Tải lên và xử lý"}
           </button>
         </form>
 
-        {mutation.isError && (
+        {kind !== "url" && (
+          <p className="ingest-hint">
+            Tệp được xử lý nền; có thể rời trang và quay lại xem tiến độ trong mục Job gần đây.
+          </p>
+        )}
+
+        {error && (
           <div className="inline-error ingest-feedback" role="alert">
-            {mutation.error.message}
+            {error.message}
           </div>
         )}
 
-        {mutation.isSuccess && (
+        {kind === "url" && urlIngest.isSuccess && (
           <div className="ingest-success" aria-live="polite">
             <CheckCircle2 size={19} aria-hidden="true" />
             <div>
-              <strong>{mutation.data.title}</strong>
+              <strong>{urlIngest.data.title}</strong>
               <span>
-                {mutation.data.chunks_added} chunks,{" "}
-                {mutation.data.source_type.toUpperCase()}
+                {urlIngest.data.chunks_added} chunks,{" "}
+                {urlIngest.data.source_type.toUpperCase()}
               </span>
-              <code>{mutation.data.doc_id}</code>
+              <code>{urlIngest.data.doc_id}</code>
+              {urlIngest.data.extraction && (
+                <ExtractionSummary summary={urlIngest.data.extraction} />
+              )}
             </div>
           </div>
         )}
+
+        {job && (
+          <IngestJobPanel
+            job={job}
+            busy={jobAction.isPending}
+            onCancel={() => jobAction.mutate({ action: "cancel", jobId: job.job_id })}
+            onRetry={() => jobAction.mutate({ action: "retry", jobId: job.job_id })}
+            onPublishAnyway={() => jobAction.mutate({ action: "publish", jobId: job.job_id })}
+          />
+        )}
+        {activeJob.isError && (
+          <div className="inline-error ingest-feedback" role="alert">
+            {activeJob.error.message}
+          </div>
+        )}
+        {jobAction.isError && (
+          <div className="inline-error ingest-feedback" role="alert">
+            {jobAction.error.message}
+          </div>
+        )}
       </section>
+
+      <RecentJobs
+        jobs={recentJobs.data?.jobs ?? []}
+        activeId={activeJobId}
+        onSelect={setActiveJobId}
+      />
     </main>
   );
 }

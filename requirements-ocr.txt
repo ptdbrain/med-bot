@@ -1,0 +1,5 @@
+# Tesseract OCR adapter. Also install the system binary and language data:
+#   Fedora: sudo dnf install tesseract tesseract-langpack-vie
+#   Debian/Ubuntu: sudo apt-get install tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng
+pytesseract>=0.3.10
+Pillow>=10.0

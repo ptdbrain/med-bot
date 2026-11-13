@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 
@@ -14,7 +15,8 @@ def _raise_audio_error(exc: Exception) -> None:
 async def transcribe_voice(request: Request, file: UploadFile = File(...)) -> dict:
     content = await file.read()
     try:
-        transcription = request.app.state.rag_service.transcribe_audio(
+        transcription = await run_in_threadpool(
+            request.app.state.rag_service.transcribe_audio,
             file.filename or "audio.wav",
             content,
         )
@@ -34,7 +36,8 @@ async def voice_chat(
 ) -> dict:
     content = await file.read()
     try:
-        transcription, result = request.app.state.rag_service.voice_chat(
+        transcription, result = await run_in_threadpool(
+            request.app.state.rag_service.voice_chat,
             file.filename or "audio.wav",
             content,
             rag_mode=rag_mode,
@@ -52,7 +55,8 @@ async def voice_chat(
 async def ingest_audio_lecture(request: Request, file: UploadFile = File(...)) -> dict:
     content = await file.read()
     try:
-        result, transcription = request.app.state.rag_service.ingest_audio(
+        result, transcription = await run_in_threadpool(
+            request.app.state.rag_service.ingest_audio,
             file.filename or "audio.wav",
             content,
         )

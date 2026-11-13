@@ -11,28 +11,42 @@ from urllib.parse import quote
 import requests
 
 
+def _read_only(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True)
+
+
+def _exists(connection: sqlite3.Connection, name: str) -> bool:
+    # Schema v2 exposes `documents` and `chunks` as views of the active revisions.
+    row = connection.execute("SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name=?", (name,))
+    return row.fetchone() is not None
+
+
 def _sqlite_count(path: Path, table: str) -> int:
     if not path.exists():
         return 0
-    with closing(sqlite3.connect(path)) as connection:
-        exists = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,),
-        ).fetchone()
-        return int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) if exists else 0
+    with closing(_read_only(path)) as connection:
+        if not _exists(connection, table):
+            return 0
+        return int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
 
 
 def _sqlite_ids(path: Path, table: str, column: str) -> set[str]:
     if not path.exists():
         return set()
-    with closing(sqlite3.connect(path)) as connection:
-        exists = connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            (table,),
-        ).fetchone()
-        if not exists:
+    with closing(_read_only(path)) as connection:
+        if not _exists(connection, table):
             return set()
         return {str(row[0]) for row in connection.execute(f"SELECT {column} FROM {table}")}
+
+
+def active_generation(metadata_db: Path) -> int | None:
+    if not metadata_db.exists():
+        return None
+    with closing(_read_only(metadata_db)) as connection:
+        if not _exists(connection, "index_generations"):
+            return None
+        row = connection.execute("SELECT generation FROM index_generations WHERE state = 'active'").fetchone()
+    return int(row[0]) if row else None
 
 
 def _qdrant_ids(url: str, collection: str, timeout: float = 5.0) -> set[str]:
@@ -70,6 +84,8 @@ def inspect_index(
         metadata_chunks = _sqlite_count(metadata_db, "chunks")
         metadata_documents = _sqlite_count(metadata_db, "documents")
         metadata_ids = _sqlite_ids(metadata_db, "chunks", "chunk_id")
+        # Vectors of revisions kept for rollback (or not yet garbage-collected) are expected, never served.
+        retained_ids = _sqlite_ids(metadata_db, "revision_chunks", "chunk_id") - metadata_ids
         normalized_provider = provider.strip().lower()
         if normalized_provider in {"sqlite-dense", "dense-local"}:
             vector_ids = _sqlite_ids(dense_db, "dense_vectors", "chunk_id")
@@ -100,11 +116,12 @@ def inspect_index(
         }
 
     vectors = len(vector_ids)
+    active_vectors = len(vector_ids & metadata_ids)
     missing_vectors = sorted(metadata_ids - vector_ids)
-    orphan_vectors = sorted(vector_ids - metadata_ids)
+    orphan_vectors = sorted(vector_ids - metadata_ids - retained_ids)
     if metadata_documents == 0 or metadata_chunks == 0 or vectors == 0:
         errors.append("empty_index")
-    if metadata_chunks != vectors:
+    if metadata_chunks != active_vectors:
         errors.append("vector_count_mismatch")
     if missing_vectors or orphan_vectors or len(metadata_ids) != metadata_chunks:
         errors.append("chunk_id_mismatch")
@@ -114,6 +131,8 @@ def inspect_index(
         "metadata_documents": metadata_documents,
         "metadata_chunks": metadata_chunks,
         "vectors": vectors,
+        "active_vectors": active_vectors,
+        "retained_vectors": len(vector_ids & retained_ids),
         "missing_vectors": missing_vectors[:10],
         "orphan_vectors": orphan_vectors[:10],
         "errors": errors,
@@ -122,10 +141,17 @@ def inspect_index(
 
 def main(argv: list[str] | None = None) -> int:
     from app.config import get_settings
+    from app.retrieval.index_manifest import generation_settings
 
     settings = get_settings()
+    settings = generation_settings(settings, active_generation(settings.metadata_db_path) or 1)
     parser = argparse.ArgumentParser(description="Read-only metadata/vector index consistency check")
     parser.add_argument("--json", action="store_true", help="Print machine-readable JSON")
+    parser.add_argument(
+        "--read-only",
+        action="store_true",
+        help="Accepted for scripts and runbooks; the check never writes (SQLite is opened with mode=ro).",
+    )
     args = parser.parse_args(argv)
     report = inspect_index(
         settings.metadata_db_path,

@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Callable
 
 from app.config import get_settings
 from app.embeddings.factory import create_embedding_provider
 from app.retrieval.factory import create_vector_store
+from app.retrieval.index_manifest import (
+    IndexCompatibilityError,
+    build_manifest,
+    generation_settings,
+    require_compatible,
+    store_embedding,
+)
 from app.retrieval.metadata_store import SQLiteMetadataStore
 from app.retrieval.vector_store import VectorStore
 from app.schemas.document import Chunk
@@ -50,8 +58,13 @@ def reindex_chunks(
     return total
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Upsert các chunk trong SQLite sang vector store đã cấu hình.")
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Repair the active index generation: upsert the chunks of active and retained revisions from SQLite. "
+            "For another embedding model use `python -m scripts.migrate_index rebuild`."
+        )
+    )
     parser.add_argument(
         "--clear",
         action="store_true",
@@ -72,8 +85,16 @@ def main() -> None:
 
     settings = get_settings()
     metadata_store = SQLiteMetadataStore(settings.metadata_db_path)
-    chunks = metadata_store.list_chunks()
     embedding_provider = create_embedding_provider(settings)
+    requested = build_manifest(settings, store_embedding(settings, embedding_provider))
+    generation = metadata_store.ensure_generation(requested)
+    try:
+        require_compatible(generation.manifest, requested)
+    except IndexCompatibilityError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    settings = generation_settings(settings, generation.number)
+    chunks = metadata_store.generation_chunks()
     vector_store = create_vector_store(settings, embedding_provider)
     count = reindex_chunks(
         chunks,
@@ -86,8 +107,9 @@ def main() -> None:
             flush=True,
         ),
     )
-    print(f"reindexed {count} chunks into " f"{settings.vector_store_provider}:{settings.qdrant_collection}")
+    print(f"reindexed {count} chunks into generation {generation.number} ({settings.vector_store_provider})")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
