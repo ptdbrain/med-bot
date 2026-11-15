@@ -19,7 +19,7 @@ human-review gate is NOT_RUN.
 | Web | PASS | `npm test` 43 passed, `npm run lint` clean, `npm run build` compiled — `data/reports/acceptance-web-*.log` |
 | Compose | PASS | `docker compose config --quiet` exit 0 (also with `--profile gateway`) |
 | `git diff --check` | FAIL (pre-existing) | 808 lines, all in `data/logs/backend.out.log` and `mota.md`, both modified before this work; left untouched |
-| Default tests offline | PASS | conftest points `DATA_DIR` at a temp dir; real index hash unchanged (`9b59f15b1991908e`) |
+| Default tests offline | PASS | conftest points `DATA_DIR` at a temp dir; real index `metadata.db` hash unchanged by the run (`9b59f15b1991908e` before the owner's v2 migration, `8db60338f8ab1d75` after) |
 
 ## Runtime and ingest (Tasks 1–8)
 
@@ -32,7 +32,7 @@ human-review gate is NOT_RUN.
 | Text/scan/mixed/2-column/table/rotated/blurred/blank/encrypted/corrupt fixtures | PASS | `scripts.build_rag_fixtures` (deterministic), test_eval_dataset.py |
 | OCR quality (CER/WER, scan retrieval) | NOT_RUN | no Tesseract binary or PaddleOCR; scans end `needs_review`/`failed` with mock OCR |
 | Versioned ingest, rollback, GC, migration | PASS | test_ingest_publication.py, test_index_compatibility.py |
-| User's v1 index | PASS | migrated to schema v2 by the user (6 documents, 4,137 chunks; backups `data/indexes/metadata.db.v1-backup-*`, `data/processed/backup-index-v1-20261113/`). `reindex_vectors --resume` added the 13 vectors of the 5 small Markdown documents; `check_index`: 0 missing vectors, **10 orphan vectors remain** (old IDs of re-ingested files; by design `ActiveVectorStore` only returns active chunk IDs, but that was not exercised on this real index; `check_index` reports `passed: false` until they are deleted — needs a decision) |
+| User's v1 index | PASS | migrated to schema v2 by the user (6 documents, 4,137 chunks; backups `data/indexes/metadata.db.v1-backup-*`, `data/processed/backup-index-v1-20261113/`). `reindex_vectors --resume` added the 13 vectors of the 5 small Markdown documents. That left 13 vectors under the old v1 chunk IDs of the same 5 documents (not active, not retained; `check_index` printed only the first 10). Checked on a copy first: an unfiltered store returned them (13/13), `ActiveVectorStore` never did (0 leaks). Deleted with the owner's consent after a backup (`data/processed/backup-orphan-vectors-20261115/`, sha256 recorded) and only because each had exactly one active chunk with identical text. `check_index --read-only`: **passed** (4,137 vectors = 4,137 chunks, 0 missing, 0 orphan) |
 | Ingest jobs, progress, page report | PASS | HTTP smoke `ingest_text_pdf`, `ingest_mixed_pdf` |
 | Crash during ingest → resume | PASS | kill -9 during `chunking`, restart: job attempt 2 completed (6,001 chunks); `check_index` passed (6,004 chunks = 6,004 vectors, 0 missing, 0 orphan) |
 | Restart keeps the index consistent | PASS | `check_index --read-only --json` after stopping the API: passed |
