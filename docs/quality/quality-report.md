@@ -121,6 +121,12 @@ still refused and the control answers kept, but it moves all refusing onto a 4B 
 so the thresholds were kept (option documented in `docs/quality/evaluation-protocol.md`). Coverage (0.806) and
 refusal precision (0.455) remain below target.
 
+Diagnosis of the 14 dev false refusals (2026-11-15, no code changed): 7 blocked by the gate (gold chunk in the top 5,
+cross-encoder 0.000–0.087; mostly cross-language or unaccented), 4 retrieval misses (mostly cross-language), 3 generation or support
+failures (one multi-hop with a single chunk, one support-judge false negative on a faithful paraphrase, one unstable
+case). Dense cosine does not separate the blocked questions from the unanswerable ones, so no gate change was made. A
+repeat of the frozen dev run gave identical results (0/79 cases changed).
+
 ## Not run here, and what is needed
 
 | Item | Needs |

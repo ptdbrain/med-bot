@@ -186,6 +186,38 @@ rule "no relevant context → refuse" is a safety property. If it is wanted, set
 `reranker.accept/reject` for `BAAI/bge-reranker-v2-m3` in a copy of `configs/relevance/provisional.json` and point
 `RELEVANCE_CALIBRATION` at it; re-run dev, then test once.
 
+Why the 14 dev false refusals happen (diagnostic, dev only, no code changed; `fused`, top 5 as in chat):
+
+| Cause | Cases | Evidence |
+| --- | --- | --- |
+| Gate: the gold chunk is in the top 5 but the cross-encoder scores it 0.000–0.087 (≤ reject 0.12) | 7 | 4 cross-language questions (one also unaccented), 2 other unaccented Vietnamese, 1 English "exact" (`muscle-02`); dense cosine of the gold chunk 0.33–0.60 |
+| Retrieval: no gold chunk in the top 5 | 4 | 3 cross-language (en↔vi), 1 English paraphrase |
+| Generation / support check | 3 | gate open, gold at rank 1 with cross-encoder 0.40–0.95 (see below) |
+
+The three generation cases differ. `ca-08` (multi-hop): only one of the two needed chunks passes the gate, and the model
+correctly says the context does not cover gut absorption. `liver-04`: the draft ("the liver makes bilirubin water
+soluble by conjugating it with glucuronic acid") is what the source says ("Hepatocytes conjugate bilirubin with glucuronic
+acid, making it water soluble"), but the support judge answers `unsupported`, deterministically (temperature 0): it reads
+"the liver makes" as not stated. `than-04` failed in both benchmark runs and passed once when run alone in a different
+request order, so cases at the validation boundary can change with the request order.
+
+Dense cosine does not separate the gate-blocked answerable questions from the unanswerable ones: best dense cosine is
+0.47–0.68 for the 10 unanswerable questions and 0.33–0.60 for the 7 blocked ones (`unanswerable-02`: dense 0.565, cross-encoder
+0.006; `muscle-02`, answerable: dense 0.571, cross-encoder 0.087). A "dense rescue" of the cross-encoder reject would pass
+unanswerable questions to the generator as well and could not beat the threshold experiment above, so it was not
+implemented. The dev claim pairs cannot guide a judge-prompt change either: the current judge has 0/40 false accepts and
+0/20 false rejects on them, and none of them has the subject-and-verb paraphrase of `liver-04`; changing the prompt for
+one case would be tuning on n = 1, in the direction (accepting unsupported claims) that matters for safety. Needed first:
+more labelled paraphrase pairs, written independently of this failure, and a reviewer.
+
+Run-to-run: the frozen dev run was repeated once with the same configuration and request order: 0 of 79 cases changed
+(50/64 answered, 46 correct, 10/10 unanswerable refused both times). Order changes can still move single cases.
+
+What would change the picture, none of it done here: a reranker or query translation that is calibrated for cross-language
+and unaccented questions (most of the 11 gate and retrieval cases), retrieval for multi-hop questions
+(`multi_query`/`agentic`), and human-reviewed labels. Refusal precision 0.95 is out of reach for a gate change: with all 10
+unanswerable questions refused it needs no false refusal at all (10/11 = 0.909).
+
 Test (single run of the frozen configuration; fused and per_branch identical):
 
 | Metric | Result |
