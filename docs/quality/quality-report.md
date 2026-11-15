@@ -98,11 +98,33 @@ model tests pass (`MODELS_LIVE=1`, 2 tests). Reports: `data/reports/rag-local-{d
 
 Analysis and the `per_branch` candidate option: `docs/quality/evaluation-protocol.md` ("Real models").
 
+## Real generation with Ollama (2026-11-14)
+
+Ollama 0.40.16 was installed from the official release into `~/.local/ollama` and `qwen3:4b-instruct-2507-q4_K_M`
+pulled (2.5 GB). `scripts.doctor --profile local --probe-models`: Ollama, model, `num_ctx` 8192 (model supports
+262,144), a real generation, BGE-M3 embedding, index manifest all OK; Tesseract missing. Reports:
+`data/reports/rag-ollama-{dev,test}.{json,md}`.
+
+| Split | System | Coverage | Refusal P / R | Correct | Answer p50 / p95 |
+| --- | --- | --- | --- | --- | --- |
+| dev (79) | fused (default) | 50/64 | 10/24 · 10/10 | 46/64 | 9.4 / 15.6 s |
+| dev (79) | per_branch | 52/64 | 10/22 · 10/10 | 48/64 | 9.3 / 15.3 s |
+| **test (41, single run)** | fused (default) | 25/31 = 0.806 | 5/11 · 5/5 | 23/31 | 9.9 / 15.5 s |
+| test (41, single run) | per_branch | 25/31 | 5/11 · 5/5 | 23/31 | 9.7 / 15.6 s |
+
+With a real generator every unanswerable question is refused (dev 10/10, test 5/5, versus 4/10 and 1/5 with the
+lexical stack). Precision stays low because 14 dev / 6 test answerable questions are refused: most by the
+relevance gate before generation (cross-language and unaccented Vietnamese questions the cross-encoder scores below
+the strong-negative threshold), a few by the model returning no citation. Dev-only threshold experiment (34 cases):
+lowering the reject threshold 0.12 → 0.02 / 0.0 recovered 3 / 5 of the 14 false refusals with 10/10 unanswerable
+still refused and the control answers kept, but it moves all refusing onto a 4B generator and the sample is small,
+so the thresholds were kept (option documented in `docs/quality/evaluation-protocol.md`). Coverage (0.806) and
+refusal precision (0.455) remain below target.
+
 ## Not run here, and what is needed
 
 | Item | Needs |
 | --- | --- |
-| Ollama structured answers, LLM support judge, `num_ctx` | Ollama with `qwen3:4b-instruct-2507-q4_K_M`; `scripts.doctor --profile local --probe-models` |
 | OCR CER/WER, scan retrieval, OCR memory per page | Tesseract with `vie`/`eng` data (or PaddleOCR); `scripts.run_ocr_eval`, corpus variant `scan_pdf` |
 | Cloud/hybrid live smoke | a deployed `services/inference_gateway` + token; `CLOUD_LIVE=1 pytest tests/test_http_providers.py -k live` |
 | Qdrant payload indexes live | `QDRANT_LIVE=1` tests against a running Qdrant |

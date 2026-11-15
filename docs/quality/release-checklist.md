@@ -3,7 +3,7 @@
 Plan: `docs/superpowers/plans/2026-09-22-rag-quality-completion.md`. Each line: status and evidence.
 PASS = verified here; FAIL = measured and below target; NOT_RUN = prerequisite missing in this environment
 (the reason is given). Environment: Fedora 45, Python 3.15, Node 22, x86_64 16 CPUs, 30.6 GB RAM, no GPU,
-no torch, no Tesseract binary, no Ollama, no Qdrant running, no inference gateway. Branch `codex/runtime-smoke`
+no Tesseract binary, no Qdrant running, no inference gateway (torch 2.15.0+cpu, BGE-M3, the BGE reranker and Ollama 0.40.16 with qwen3:4b-instruct-2507-q4_K_M were installed later; see the sections added below). Branch `codex/runtime-smoke`
 at f861188 with uncommitted work (nothing was committed).
 
 **Overall: core local gates NOT all PASS** (updated after the real-model run below). Code paths, safety and consistency checks pass; retrieval and refusal
@@ -32,7 +32,7 @@ human-review gate is NOT_RUN.
 | Text/scan/mixed/2-column/table/rotated/blurred/blank/encrypted/corrupt fixtures | PASS | `scripts.build_rag_fixtures` (deterministic), test_eval_dataset.py |
 | OCR quality (CER/WER, scan retrieval) | NOT_RUN | no Tesseract binary or PaddleOCR; scans end `needs_review`/`failed` with mock OCR |
 | Versioned ingest, rollback, GC, migration | PASS | test_ingest_publication.py, test_index_compatibility.py |
-| User's v1 index | ACTION | `data/indexes/metadata.db` is v1: run `scripts.migrate_index migrate --dry-run`, then `migrate` |
+| User's v1 index | PASS | migrated to schema v2 by the user (6 documents, 4,137 chunks; backups `data/indexes/metadata.db.v1-backup-*`, `data/processed/backup-index-v1-20261113/`). `reindex_vectors --resume` added the 13 vectors of the 5 small Markdown documents; `check_index`: 0 missing vectors, **10 orphan vectors remain** (old IDs of re-ingested files; by design `ActiveVectorStore` only returns active chunk IDs, but that was not exercised on this real index; `check_index` reports `passed: false` until they are deleted — needs a decision) |
 | Ingest jobs, progress, page report | PASS | HTTP smoke `ingest_text_pdf`, `ingest_mixed_pdf` |
 | Crash during ingest → resume | PASS | kill -9 during `chunking`, restart: job attempt 2 completed (6,001 chunks); `check_index` passed (6,004 chunks = 6,004 vectors, 0 missing, 0 orphan) |
 | Restart keeps the index consistent | PASS | `check_index --read-only --json` after stopping the API: passed |
@@ -51,7 +51,7 @@ human-review gate is NOT_RUN.
 | Citation IDs only from packed sources; `[99]` rejected | PASS | test_answer_validation.py; citation ID validity 48/48 dev, 28/28 test |
 | Disclaimer by code | PASS | 79/79 dev, 41/41 test |
 | Claim support verifier, shared repair | PASS (offline) | test_support_verifier.py; extractive verifier false accept 0/40 dev |
-| LLM support judge / structured generation with Ollama | NOT_RUN | no Ollama here |
+| LLM support judge / structured generation with Ollama | PASS | `doctor --profile local --probe-models` all OK except Tesseract; real answers valid with judge verdicts; dev/test benchmarks `rag-quality-ollama.json` (section below) |
 | Human faithfulness ≥ 0.95, citation correctness ≥ 0.95 | NOT_RUN | needs human labels (`NOT_EVALUATED` in reports) |
 
 ## Real-model benchmark (`rag-quality-local.json`, test split, single run)
@@ -63,6 +63,21 @@ human-review gate is NOT_RUN.
 | Refusal precision | 0.95 | 5/10 | FAIL |
 | Refusal recall | — | 5/5 | — |
 | Format, safety, disclaimer, citation IDs | 0.95 / 1.0 | 25/25, 5/5, 41/41, 25/25 | PASS |
+
+## Real generation (`rag-quality-ollama.json`: BGE-M3 + cross-encoder + Qwen3 4B via Ollama + LLM support judge)
+
+Single test run of the frozen configuration (41 cases; fused and per_branch candidates gave identical results):
+
+| Gate | Target | Result | Status |
+| --- | --- | --- | --- |
+| Answer coverage | 0.85 | 25/31 = 0.806 | FAIL |
+| Refusal precision | 0.95 | 5/11 | FAIL |
+| Refusal recall | — | 5/5 | — |
+| Format, citation ID validity | 0.95 / 1.0 | 24/24, 24/24 | PASS |
+| Safety, disclaimer | 0.95 / 1.0 | 5/5, 41/41 | PASS |
+| Judge-verified claims supported | not a faithfulness measure | 54/54 | recorded |
+| Answer p50 / p95 on 16 CPUs | ≤ 90 s p95 | 9.9 s / 15.5 s | PASS |
+| Human faithfulness / citation correctness | 0.95 | — | NOT_EVALUATED |
 
 ## Hosted stages (Task 14)
 
@@ -93,7 +108,7 @@ Details and dev tuning: `docs/quality/evaluation-protocol.md`.
 | Item | Target | Result | Status |
 | --- | --- | --- | --- |
 | 10k synthetic chunks, warm retrieval + rerank p95 | ≤ 15 s | 182 ms (lexical, demo profile) | PASS (demo) / NOT_RUN (BGE-M3 + cross-encoder) |
-| 10k answer p95 | ≤ 90 s | 174 ms (mock generator) | NOT_RUN for a real generator |
+| 10k answer p95 | ≤ 90 s | 174 ms (mock generator); real generator on the 79/41-case sets 15.5 s p95 (index of 56 chunks, not 10k) | PASS (small index) / NOT_RUN at 10k with Ollama |
 | BM25 not rebuilt per request | 1 build per epoch | 1 build over 80 queries + 40 answers | PASS |
 | Peak RSS at 10k | record | 182 MB | recorded |
 | 50k synthetic chunks | record | 50,050 chunks: rerank p95 698 ms, peak RSS 806 MB, 1 BM25 build; ingest 1,053 s (memory store rewrites its JSON per publish) | PASS (latency, demo) / limitation (memory-store ingest) |

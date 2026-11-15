@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "description": "Real models end to end: BGE-M3, BGE cross-encoder, Qwen3 4B through Ollama (structured answers) and the LLM support judge. Needs a running Ollama with qwen3:4b-instruct-2507-q4_K_M; an unreachable generator is recorded as a provider error, never as a refusal.",
+  "profile": "demo",
+  "dataset": {
+    "manifest": "evaluation/corpus/manifest.json",
+    "cases": "evaluation/cases"
+  },
+  "corpus": {
+    "variant": "text_pdf",
+    "fixtures_dir": "data/fixtures/rag"
+  },
+  "ks": [
+    5,
+    10
+  ],
+  "latency": {
+    "warmup": 3
+  },
+  "primary_system": "ollama_hybrid_cross_encoder",
+  "baselines": [],
+  "settings": {},
+  "systems": [
+    {
+      "name": "ollama_hybrid_cross_encoder",
+      "rag_mode": "rerank",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "ollama",
+        "use_mock_llm": false
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "ollama_hybrid_cross_encoder_per_branch",
+      "rag_mode": "rerank",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "ollama",
+        "use_mock_llm": false,
+        "reranker_candidate_policy": "per_branch"
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    }
+  ],
+  "tuning": {
+    "selection": "per_branch replaces fused only if a paired sign test on per-case reciprocal rank gives p < 0.05"
+  },
+  "frozen": {
+    "date": "2026-11-14",
+    "status": "frozen before the single test-split run; both systems are pre-declared variants, the default is chosen from dev only",
+    "decisions": {
+      "candidates": "keep reranker_candidate_policy=fused: per_branch won 2-3 cases and lost none on dev (recall, MRR, answered, correct) but paired sign tests give p=0.25-0.5",
+      "relevance": "keep thresholds (reranker accept 0.5 / reject 0.12, dense 0.45): lowering the strong-negative reject to 0.02 / 0.0 recovered 3 / 5 of 14 false refusals on dev with 10/10 unanswerable questions still refused, but it moves all refusing onto a 4B generator, on 14 hand-picked cases; offered as an option, not adopted"
+    }
+  }
+}

@@ -56,6 +56,11 @@ huggingface-cli download BAAI/bge-reranker-v2-m3                               #
 ollama pull qwen3:4b-instruct-2507-q4_K_M
 ```
 
+Without root (Linux): download `https://ollama.com/download/ollama-linux-amd64.tar.zst`, check it
+(`zstd -t`, `tar -tf` for absolute or `..` paths), extract into `~/.local/ollama`, and run
+`~/.local/ollama/bin/ollama serve` and `~/.local/ollama/bin/ollama pull <model>`. On 16 CPUs without a GPU the 4B
+model answers in about 10 s (p95 15 s) including the claim judge.
+
 Set `EMBEDDING_MODEL=data/models/bge-m3` to use the local copy. Changing the embedding model needs a new index
 generation (section 7).
 

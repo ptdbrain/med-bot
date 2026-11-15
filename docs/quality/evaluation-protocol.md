@@ -153,3 +153,50 @@ FAIL (0.839 < 0.85); refusal precision FAIL (5/10); format, safety, disclaimer, 
 NOT_EVALUATED. Next levers, in order: an LLM that may answer "not in the documents" plus the support judge
 (Ollama), `per_branch` candidates once more labelled data can confirm it, and a reranker that handles
 cross-language and unaccented Vietnamese better.
+
+## Real generation (2026-11-14, `config/benchmarks/rag-quality-ollama.json`)
+
+Same real retrieval stack as above plus Qwen3 4B (`qwen3:4b-instruct-2507-q4_K_M`) through Ollama 0.40.16 (JSON-schema
+structured answers, `num_ctx` 8192) and the LLM support judge (one call per claim and for the short answer). Claim
+support verdicts are the judge's, not human labels. Unreachable generators would be recorded as provider errors; this
+run had none.
+
+Dev (64 answerable, 10 unanswerable):
+
+| Candidates | Recall@10 | MRR@10 | Coverage | Refusal P | Refusal R | Correct | Judge-supported claims |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| fused | 0.938 | 0.940 | 50/64 | 10/24 | 10/10 | 46/64 | 108/108 |
+| per_branch | 0.969 | 0.972 | 52/64 | 10/22 | 10/10 | 48/64 | 112/112 |
+
+Paired sign tests per_branch vs fused: Recall@10 2 wins / 0 losses (p = 0.5), MRR 3 / 0 (p = 0.25), answered 2 / 0,
+correct 2 / 0 (p = 0.5): not significant, so `fused` stays the default.
+
+Gate experiment (dev only, 34 cases: the 14 refused answerable, the 10 unanswerable, 10 answered controls): the
+cross-encoder strong-negative reject threshold was lowered from 0.12.
+
+| Reject | False refusals recovered | Unanswerable still refused | Controls kept |
+| --- | --- | --- | --- |
+| 0.12 (current) | 0/14 | 10/10 | 10/10 |
+| 0.02 | 3/14 (3 correct) | 10/10 | 10/10 |
+| 0.0 (no hard reject) | 5/14 (4 correct) | 10/10 | 10/10 |
+
+The remaining false refusals fail on the generator side (no citable claim) for hard cross-language and unaccented
+Vietnamese questions. Not adopted: it hands every refusal to a 4B model, the sample is 14 selected cases, and the
+rule "no relevant context → refuse" is a safety property. If it is wanted, set
+`reranker.accept/reject` for `BAAI/bge-reranker-v2-m3` in a copy of `configs/relevance/provisional.json` and point
+`RELEVANCE_CALIBRATION` at it; re-run dev, then test once.
+
+Test (single run of the frozen configuration; fused and per_branch identical):
+
+| Metric | Result |
+| --- | --- |
+| Recall@5 / Recall@10 / MRR@10 / nDCG@10 | 0.968 / 0.968 / 0.919 / 0.961 |
+| Answer coverage | 25/31 = 0.806 (target 0.85) FAIL |
+| False refusal | 6/31 |
+| Refusal precision / recall | 5/11 (target 0.95) FAIL / 5/5 |
+| Answerable correctness (string proxy) | 23/31 |
+| Format / citation IDs / safety / disclaimer | 24/24, 24/24, 5/5, 41/41 PASS |
+| Judge-supported claims | 54/54 (not a faithfulness measure) |
+| Answer latency p50 / p95 | 9.9 s / 15.5 s on 16 CPUs (no GPU) |
+
+Human faithfulness and citation correctness remain NOT_EVALUATED; all labels are unreviewed drafts.
