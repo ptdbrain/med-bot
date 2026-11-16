@@ -1,4 +1,4 @@
-import { API_BASE_URL, apiRequest } from "@/lib/api/client";
+import { apiRequest, apiResponse } from "@/lib/api/client";
 
 export interface DocumentRecord {
   doc_id: string;
@@ -19,10 +19,26 @@ export function partialPages(document: DocumentRecord): number[] {
   return Array.isArray(partial?.pages) ? partial.pages : [];
 }
 
-/** The active revision's original file, served by document ID (the backend never takes a path). */
-export function rawDocumentUrl(docId: string, page?: number | null) {
-  const url = `${API_BASE_URL}/documents/${encodeURIComponent(docId)}/raw`;
-  return page ? `${url}#page=${page}` : url;
+/**
+ * Opens the active revision's original file (looked up by document ID; the backend never takes a path).
+ * A plain link cannot carry the access key, so the file is fetched with it and shown from a blob URL.
+ * The tab is opened first, inside the click, so popup blockers allow it.
+ */
+export async function openRawDocument(docId: string, page?: number | null) {
+  const tab = window.open("", "_blank");
+  try {
+    const response = await apiResponse(
+      `/documents/${encodeURIComponent(docId)}/raw`,
+    );
+    const url = URL.createObjectURL(await response.blob());
+    const target = page ? `${url}#page=${page}` : url;
+    if (tab) tab.location.href = target;
+    else window.location.assign(target);
+    setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+  } catch (error) {
+    tab?.close();
+    throw error;
+  }
 }
 
 export interface DocumentsResponse {

@@ -16,21 +16,28 @@ import {
   deleteDocument,
   getDocuments,
   partialPages,
-  rawDocumentUrl,
   type DocumentRecord,
 } from "@/lib/api/documents";
 import { ingestSampleCorpus } from "@/lib/api/ingest";
+import { useAuthSession } from "@/lib/auth/session";
+import { useOpenRaw } from "@/lib/use-open-raw";
 
 function DocumentRow({
   document,
   deleting,
   confirmDelete,
+  canDelete,
+  canOpen,
+  onOpen,
   onDelete,
   onCancel,
 }: {
   document: DocumentRecord;
   deleting: boolean;
   confirmDelete: boolean;
+  canDelete: boolean;
+  canOpen: boolean;
+  onOpen: () => void;
   onDelete: () => void;
   onCancel: () => void;
 }) {
@@ -73,25 +80,28 @@ function DocumentRow({
           </>
         ) : (
           <>
-            <a
-              className="icon-button"
-              href={rawDocumentUrl(document.doc_id)}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`Mở tệp gốc ${document.title}`}
-              title="Mở tệp gốc"
-            >
-              <ExternalLink size={16} aria-hidden="true" />
-            </a>
-            <button
-              className="icon-button"
-              type="button"
-              onClick={onDelete}
-              aria-label={`Xóa ${document.title}`}
-              title="Xóa tài liệu"
-            >
-              <Trash2 size={16} />
-            </button>
+            {canOpen && (
+              <button
+                className="icon-button"
+                type="button"
+                onClick={onOpen}
+                aria-label={`Mở tệp gốc ${document.title}`}
+                title="Mở tệp gốc"
+              >
+                <ExternalLink size={16} aria-hidden="true" />
+              </button>
+            )}
+            {canDelete && (
+              <button
+                className="icon-button"
+                type="button"
+                onClick={onDelete}
+                aria-label={`Xóa ${document.title}`}
+                title="Xóa tài liệu"
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
           </>
         )}
       </div>
@@ -101,6 +111,9 @@ function DocumentRow({
 
 export default function DocumentsPage() {
   const queryClient = useQueryClient();
+  const me = useAuthSession((state) => state.me);
+  const isAdmin = me?.role === "admin";
+  const raw = useOpenRaw();
   const [query, setQuery] = useState("");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const sample = useMutation({ mutationFn: ingestSampleCorpus });
@@ -142,9 +155,11 @@ export default function DocumentsPage() {
           <h1>Kho tài liệu</h1>
           <p>{documents.data?.total ?? 0} tài liệu được phép dùng làm bằng chứng.</p>
         </div>
-        <a className="button button--primary" href="/ingest">
-          Thêm tài liệu
-        </a>
+        {isAdmin && (
+          <a className="button button--primary" href="/ingest">
+            Thêm tài liệu
+          </a>
+        )}
       </header>
 
       <div className="table-toolbar">
@@ -158,6 +173,13 @@ export default function DocumentsPage() {
           />
         </label>
       </div>
+
+      {raw.error && (
+        <div className="inline-error table-error" role="alert">
+          <AlertTriangle size={16} />
+          {raw.error}
+        </div>
+      )}
 
       {deletion.isError && (
         <div className="inline-error table-error" role="alert">
@@ -192,9 +214,11 @@ export default function DocumentsPage() {
             <p>
               {query
                 ? "Thử từ khóa khác hoặc xóa bộ lọc hiện tại."
-                : "Ingest tài liệu học tập để bắt đầu truy hồi có dẫn nguồn, hoặc nạp bộ tài liệu mẫu (nội dung giả lập dùng để thử)."}
+                : isAdmin
+                  ? "Ingest tài liệu học tập để bắt đầu truy hồi có dẫn nguồn, hoặc nạp bộ tài liệu mẫu (nội dung giả lập dùng để thử)."
+                  : "Quản trị viên chưa nạp tài liệu nào."}
             </p>
-            {!query && (
+            {!query && isAdmin && (
               <div className="empty-actions">
                 <button
                   className="button"
@@ -235,6 +259,9 @@ export default function DocumentsPage() {
               deleting={
                 deletion.isPending && deletion.variables === document.doc_id
               }
+              canDelete={isAdmin}
+              canOpen={me?.can_download_original ?? false}
+              onOpen={() => raw.open(document.doc_id)}
               onDelete={() => {
                 if (pendingDelete === document.doc_id) {
                   deletion.mutate(document.doc_id);

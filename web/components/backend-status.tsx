@@ -14,7 +14,9 @@ export function BackendStatus({ compact = false }: { compact?: boolean }) {
 
   const online = health.isSuccess;
   const label = online
-    ? `${health.data.chunks_indexed} chunks`
+    ? health.data.chunks_indexed === undefined
+      ? "Backend online"
+      : `${health.data.chunks_indexed} chunks`
     : health.isPending
       ? "Đang kết nối"
       : "Backend offline";

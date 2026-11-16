@@ -10,7 +10,8 @@ import {
 } from "lucide-react";
 
 import type { ChatSource } from "@/lib/api/chat";
-import { rawDocumentUrl } from "@/lib/api/documents";
+import { useAuthSession } from "@/lib/auth/session";
+import { useOpenRaw } from "@/lib/use-open-raw";
 
 function sourceLocation(source: ChatSource) {
   const printed =
@@ -42,6 +43,10 @@ export function EvidenceInspector({
   const canOpen =
     source?.source_path.startsWith("http://") ||
     source?.source_path.startsWith("https://");
+  const canDownload = useAuthSession(
+    (state) => state.me?.can_download_original ?? false,
+  );
+  const raw = useOpenRaw();
 
   return (
     <aside
@@ -152,22 +157,29 @@ export function EvidenceInspector({
               Mở tài liệu gốc
             </a>
           ) : (
-            source.doc_id && (
-              <a
+            source.doc_id &&
+            canDownload && (
+              <button
                 className="button evidence-open"
-                href={rawDocumentUrl(
-                  source.doc_id,
-                  source.source_type === "pdf" ? source.page_number : null,
-                )}
-                target="_blank"
-                rel="noreferrer"
+                type="button"
+                onClick={() =>
+                  raw.open(
+                    source.doc_id as string,
+                    source.source_type === "pdf" ? source.page_number : null,
+                  )
+                }
               >
                 <ExternalLink size={15} aria-hidden="true" />
                 {source.source_type === "pdf" && source.page_number
                   ? `Mở trang ${source.page_number} trong PDF`
                   : "Mở tệp gốc"}
-              </a>
+              </button>
             )
+          )}
+          {raw.error && (
+            <p className="inline-error" role="alert">
+              {raw.error}
+            </p>
           )}
         </div>
       )}

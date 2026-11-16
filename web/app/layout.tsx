@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { AccessGate } from "@/components/access-gate";
 import { AppShell } from "@/components/app-shell";
 import { Providers } from "@/components/providers";
 
@@ -19,7 +20,9 @@ export default function RootLayout({
     <html lang="vi">
       <body>
         <Providers>
-          <AppShell>{children}</AppShell>
+          <AccessGate>
+            <AppShell>{children}</AppShell>
+          </AccessGate>
         </Providers>
       </body>
     </html>

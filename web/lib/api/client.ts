@@ -1,3 +1,5 @@
+import { useAuthSession } from "@/lib/auth/session";
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -12,10 +14,11 @@ export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ??
   "http://localhost:8000";
 
-export async function apiRequest<T>(
+/** Fetch with the access key attached; a non-2xx answer becomes an ApiError with the server's message. */
+export async function apiResponse(
   path: string,
   init?: RequestInit,
-): Promise<T> {
+): Promise<Response> {
   let response: Response;
   const headers = new Headers(init?.headers);
   const isFormData =
@@ -23,6 +26,8 @@ export async function apiRequest<T>(
   if (!isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  const apiKey = useAuthSession.getState().apiKey;
+  if (apiKey) headers.set("Authorization", `Bearer ${apiKey}`);
 
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -43,8 +48,17 @@ export async function apiRequest<T>(
     } catch {
       // Keep the normalized fallback message.
     }
+    if (response.status === 401) useAuthSession.getState().reject();
     throw new ApiError(message, response.status);
   }
 
+  return response;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const response = await apiResponse(path, init);
   return (await response.json()) as T;
 }
