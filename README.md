@@ -1170,3 +1170,9 @@ Minimum tests cover:
 ## Medical Use Warning
 
 Do not use this system for diagnosis, prescriptions, triage decisions, or treatment planning. It is a learning assistant for supplied educational documents only.
+
+## Production deployment
+
+A closed-beta deployment (API keys with roles, TLS through Caddy, backups, JSON logs without question text,
+Prometheus metrics) is described in [`docs/runbooks/production.md`](docs/runbooks/production.md); the stack is
+`deploy/docker-compose.prod.yml`. Answer quality is still unreviewed (`docs/quality/release-checklist.md`).
