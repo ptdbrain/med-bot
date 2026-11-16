@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,6 +24,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", choices=("demo", "local"), default=os.getenv("RAG_PROFILE", "demo"))
     parser.add_argument("--set", dest="overrides", action="append", type=_parse_override, default=[])
     parser.add_argument("--probe-models", action="store_true", help="Run local embedding, reranker, and LLM inference")
+    parser.add_argument(
+        "--production", action="store_true", help="Also check the settings against the production rules"
+    )
     parser.add_argument("--json", action="store_true", help="Print machine-readable JSON")
     parser.add_argument("--output", type=Path, help="Save the same JSON report as an artifact")
     args = parser.parse_args(argv)
@@ -30,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
         settings = resolve_profile(args.profile, dict(args.overrides))
     except ValueError as exc:
         parser.error(str(exc))
+    if args.production:
+        settings = replace(settings, deploy_env="production")
     checks = check_runtime(settings, probe_models=args.probe_models, include_index=True)
     ready = is_ready(checks)
     report = {

@@ -3,12 +3,21 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, Response
 
 from app.runtime.doctor import check_runtime, is_ready
+from app.security.access import identify
 
 router = APIRouter(tags=["health"])
 
 
+def _is_admin(request: Request) -> bool:
+    principal = identify(request)
+    return principal is not None and principal.role == "admin"
+
+
 @router.get("/health")
 def health(request: Request) -> dict:
+    """Liveness for everyone; index and provider details only for an administrator (or with auth off)."""
+    if not _is_admin(request):
+        return {"status": "ok"}
     service = request.app.state.rag_service
     return {
         "status": "ok",
@@ -32,7 +41,7 @@ def readiness(request: Request, response: Response) -> dict:
     checks = check_runtime(service.settings, include_index=True)
     ready = is_ready(checks)
     response.status_code = 200 if ready else 503
-    return {
-        "status": "ready" if ready else "not_ready",
-        "checks": [{"name": check.name, "status": check.status, "message": check.message} for check in checks],
-    }
+    status = {"status": "ready" if ready else "not_ready"}
+    if not _is_admin(request):  # check messages name providers, paths and models
+        return status
+    return {**status, "checks": [{"name": c.name, "status": c.status, "message": c.message} for c in checks]}

@@ -9,11 +9,12 @@ from app.evaluation.answer_eval import evaluate_answers_with_details
 from app.evaluation.retrieval_eval import evaluate_retrieval_with_details
 from app.evaluation.safety_eval import evaluate_safety_with_details
 from app.schemas.evaluation import EvalRequest, EvalResponse
+from app.security.access import ADMIN
 
 router = APIRouter(prefix="/eval", tags=["evaluation"])
 
 
-@router.post("/run", response_model=EvalResponse)
+@router.post("/run", response_model=EvalResponse, dependencies=[ADMIN])
 def run_eval(payload: EvalRequest, request: Request) -> EvalResponse:
     service = request.app.state.rag_service
     metrics, details = [], []
@@ -96,7 +97,7 @@ def _load_report(path) -> dict | None:
     return report
 
 
-@router.get("/reports")
+@router.get("/reports", dependencies=[ADMIN])
 def list_reports(request: Request) -> dict:
     directory = request.app.state.rag_service.settings.data_dir / "reports"
     reports = []
@@ -108,7 +109,7 @@ def list_reports(request: Request) -> dict:
     return {"reports": reports}
 
 
-@router.get("/reports/{name}")
+@router.get("/reports/{name}", dependencies=[ADMIN])
 def get_report(name: str, request: Request) -> dict:
     if not REPORT_NAME.match(name):
         raise HTTPException(status_code=400, detail="Invalid report name")

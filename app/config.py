@@ -125,8 +125,37 @@ class Settings:
     image_caption_provider: str = "mock"
     # "blocks": reading order, header/footer removal, headings/lists/tables; "legacy": plain pypdf text.
     pdf_layout: str = "blocks"
+    # Deployment hardening (app/security). `production` makes the service refuse unsafe configurations.
+    deploy_env: str = "development"
+    auth_mode: str = "off"
+    api_keys_file: Path | None = None
+    rate_limit_default_per_minute: int = 120
+    rate_limit_chat_per_minute: int = 20
+    rate_limit_ingest_per_minute: int = 10
+    auth_failures_per_minute: int = 10
+    raw_download_role: str = "user"
+    allowed_hosts: tuple[str, ...] = ()
+    log_format: str = "text"
 
     def __post_init__(self) -> None:
+        if self.deploy_env not in {"development", "production"}:
+            raise ValueError("deploy_env must be development or production")
+        if self.auth_mode not in {"off", "api_key"}:
+            raise ValueError("auth_mode must be off or api_key")
+        if self.raw_download_role not in {"user", "admin"}:
+            raise ValueError("raw_download_role must be user or admin")
+        if self.log_format not in {"text", "json"}:
+            raise ValueError("log_format must be text or json")
+        if (
+            min(
+                self.rate_limit_default_per_minute,
+                self.rate_limit_chat_per_minute,
+                self.rate_limit_ingest_per_minute,
+                self.auth_failures_per_minute,
+            )
+            < 0
+        ):
+            raise ValueError("rate limits must be >= 0 (0 disables a limit)")
         if self.chunk_max_tokens is not None and self.chunk_max_tokens <= 0:
             raise ValueError("chunk_max_tokens must be positive or None")
         if self.parent_context_max_tokens <= 0:
@@ -455,4 +484,14 @@ def _settings_from_environment() -> Settings:
         tesseract_cmd=os.getenv("TESSERACT_CMD", ""),
         image_caption_provider=os.getenv("IMAGE_CAPTION_PROVIDER", "mock"),
         pdf_layout=os.getenv("PDF_LAYOUT", "blocks"),
+        deploy_env=os.getenv("DEPLOY_ENV", "development").strip().lower(),
+        auth_mode=os.getenv("AUTH_MODE", "off").strip().lower(),
+        api_keys_file=Path(os.environ["API_KEYS_FILE"]) if os.getenv("API_KEYS_FILE") else None,
+        rate_limit_default_per_minute=int(os.getenv("RATE_LIMIT_DEFAULT_PER_MINUTE", "120")),
+        rate_limit_chat_per_minute=int(os.getenv("RATE_LIMIT_CHAT_PER_MINUTE", "20")),
+        rate_limit_ingest_per_minute=int(os.getenv("RATE_LIMIT_INGEST_PER_MINUTE", "10")),
+        auth_failures_per_minute=int(os.getenv("AUTH_FAILURES_PER_MINUTE", "10")),
+        raw_download_role=os.getenv("RAW_DOWNLOAD_ROLE", "user").strip().lower(),
+        allowed_hosts=_csv_env("ALLOWED_HOSTS", ()),
+        log_format=os.getenv("LOG_FORMAT", "text").strip().lower(),
     )

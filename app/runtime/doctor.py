@@ -14,6 +14,7 @@ from urllib.parse import quote
 import requests
 
 from app.config import Settings
+from app.security.production import production_problems
 
 CheckStatus = Literal["ok", "missing", "error", "not_checked"]
 
@@ -466,6 +467,7 @@ def check_runtime(settings: Settings, *, probe_models: bool = False, include_ind
 
     checks.append(_check_reranker(settings, probe_models))
     checks.append(_check_ocr(settings))
+    checks.extend(RuntimeCheck("production", "error", problem) for problem in production_problems(settings))
     if include_index:
         checks.append(check_index_manifest(settings))
     return checks

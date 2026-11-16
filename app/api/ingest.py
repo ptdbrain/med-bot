@@ -8,6 +8,7 @@ from pydantic import BaseModel, HttpUrl
 
 from app.jobs.crawler import validate_public_url
 from app.jobs.incremental_update import IncrementalUrlUpdater
+from app.security.access import ADMIN_INGEST
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
 
@@ -16,7 +17,7 @@ class UrlIngestRequest(BaseModel):
     url: HttpUrl
 
 
-@router.post("/file")
+@router.post("/file", dependencies=[ADMIN_INGEST])
 async def ingest_file(request: Request, file: UploadFile = File(...)) -> dict:
     content = await file.read()
     try:
@@ -29,7 +30,7 @@ async def ingest_file(request: Request, file: UploadFile = File(...)) -> dict:
     return {**result.__dict__, "report": result.report()}
 
 
-@router.post("/url")
+@router.post("/url", dependencies=[ADMIN_INGEST])
 def ingest_url(payload: UrlIngestRequest, request: Request) -> dict:
     url = str(payload.url)
     try:

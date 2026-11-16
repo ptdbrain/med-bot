@@ -11,6 +11,7 @@ from starlette.datastructures import UploadFile
 
 from app.ingestion.uploads import kind_for_extension
 from app.jobs.ingest_jobs import IngestJobStore, UploadTooLarge, enqueue_upload, remove_payload
+from app.security.access import ADMIN, ADMIN_INGEST
 
 router = APIRouter(prefix="/ingest/jobs", tags=["ingest-jobs"])
 
@@ -38,7 +39,7 @@ def _job_or_404(request: Request, job_id: str) -> dict:
     return job
 
 
-@router.post("", status_code=202)
+@router.post("", status_code=202, dependencies=[ADMIN_INGEST])
 async def create_job(request: Request) -> dict:
     settings = request.app.state.rag_service.settings
     length = request.headers.get("content-length", "")
@@ -77,12 +78,12 @@ async def create_job(request: Request) -> dict:
     return {"job_id": job["job_id"], "status": job["status"]}
 
 
-@router.get("")
+@router.get("", dependencies=[ADMIN])
 def list_jobs(request: Request, limit: int = 20) -> dict:
     return {"jobs": [IngestJobStore.public(job) for job in _store(request).list(min(max(limit, 1), 100))]}
 
 
-@router.post("/sample", status_code=202)
+@router.post("/sample", status_code=202, dependencies=[ADMIN_INGEST])
 def ingest_sample_corpus(request: Request) -> dict:
     """Queue the bundled (fake, educational) sample corpus, e.g. from the empty document library."""
     settings = request.app.state.rag_service.settings
@@ -109,12 +110,12 @@ def ingest_sample_corpus(request: Request) -> dict:
     return {"jobs": jobs}
 
 
-@router.get("/{job_id}")
+@router.get("/{job_id}", dependencies=[ADMIN])
 def get_job(job_id: str, request: Request) -> dict:
     return IngestJobStore.public(_job_or_404(request, job_id))
 
 
-@router.post("/{job_id}/cancel", status_code=202)
+@router.post("/{job_id}/cancel", status_code=202, dependencies=[ADMIN])
 def cancel_job(job_id: str, request: Request) -> dict:
     _job_or_404(request, job_id)
     try:
@@ -126,7 +127,7 @@ def cancel_job(job_id: str, request: Request) -> dict:
     return IngestJobStore.public(job)
 
 
-@router.post("/{job_id}/retry", status_code=202)
+@router.post("/{job_id}/retry", status_code=202, dependencies=[ADMIN])
 def retry_job(job_id: str, request: Request, payload: RetryRequest | None = None) -> dict:
     _job_or_404(request, job_id)
     try:

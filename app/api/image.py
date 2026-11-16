@@ -4,11 +4,12 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
 from app.ingestion.errors import OCRUnavailableError
+from app.security.access import ADMIN_INGEST
 
 router = APIRouter(prefix="/image", tags=["image"])
 
 
-@router.post("/ingest")
+@router.post("/ingest", dependencies=[ADMIN_INGEST])
 async def ingest_image(request: Request, file: UploadFile = File(...)) -> dict:
     content = await file.read()
     try:

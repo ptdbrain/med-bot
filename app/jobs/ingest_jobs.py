@@ -247,6 +247,14 @@ class IngestJobStore:
             ).fetchall()
         return [self._job(row) for row in rows]
 
+    def counts_by_state(self) -> dict[str, int]:
+        """Jobs per state (every state is present, so a gauge drops to 0 instead of disappearing)."""
+        with self._transaction() as connection:
+            rows = connection.execute("SELECT status, COUNT(*) FROM ingest_jobs GROUP BY status").fetchall()
+        counts = dict.fromkeys(JOB_STATES, 0)
+        counts.update({status: count for status, count in rows})
+        return counts
+
     # --- worker side ------------------------------------------------------------------------------------------
 
     def claim(self, worker_id: str, lease_seconds: float) -> dict | None:

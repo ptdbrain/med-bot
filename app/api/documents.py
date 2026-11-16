@@ -5,16 +5,18 @@ import mimetypes
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
+from app.security.access import ADMIN, RAW_DOWNLOAD, USER
+
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
-@router.get("")
+@router.get("", dependencies=[USER])
 def list_documents(request: Request) -> dict:
     documents = request.app.state.rag_service.list_documents()
     return {"documents": documents, "total": len(documents)}
 
 
-@router.delete("/{doc_id}")
+@router.delete("/{doc_id}", dependencies=[ADMIN])
 def delete_document(doc_id: str, request: Request) -> dict:
     deleted = request.app.state.rag_service.delete_document(doc_id)
     if not deleted:
@@ -22,7 +24,7 @@ def delete_document(doc_id: str, request: Request) -> dict:
     return {"doc_id": doc_id, "deleted": True}
 
 
-@router.get("/{doc_id}/raw")
+@router.get("/{doc_id}/raw", dependencies=[RAW_DOWNLOAD])
 def raw_document(doc_id: str, request: Request) -> FileResponse:
     """The active revision's original file, looked up by document ID (never by a client-supplied path)."""
     service = request.app.state.rag_service

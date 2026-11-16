@@ -3,6 +3,8 @@ from __future__ import annotations
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
+from app.security.access import ADMIN_INGEST, USER_CHAT
+
 router = APIRouter(prefix="/voice", tags=["voice"])
 
 
@@ -11,7 +13,7 @@ def _raise_audio_error(exc: Exception) -> None:
     raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
 
-@router.post("/transcribe")
+@router.post("/transcribe", dependencies=[USER_CHAT])
 async def transcribe_voice(request: Request, file: UploadFile = File(...)) -> dict:
     content = await file.read()
     try:
@@ -27,7 +29,7 @@ async def transcribe_voice(request: Request, file: UploadFile = File(...)) -> di
     return payload
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[USER_CHAT])
 async def voice_chat(
     request: Request,
     file: UploadFile = File(...),
@@ -51,7 +53,7 @@ async def voice_chat(
     return payload
 
 
-@router.post("/ingest")
+@router.post("/ingest", dependencies=[ADMIN_INGEST])
 async def ingest_audio_lecture(request: Request, file: UploadFile = File(...)) -> dict:
     content = await file.read()
     try:

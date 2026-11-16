@@ -3,10 +3,12 @@ from __future__ import annotations
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
+from app.security.access import ADMIN_INGEST
+
 router = APIRouter(prefix="/video", tags=["video"])
 
 
-@router.post("/ingest")
+@router.post("/ingest", dependencies=[ADMIN_INGEST])
 async def ingest_video(request: Request, file: UploadFile = File(...)) -> dict:
     content = await file.read()
     try:

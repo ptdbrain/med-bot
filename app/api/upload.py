@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.security.access import USER
+
 router = APIRouter(prefix="/upload", tags=["upload"])
 
 
-@router.get("/limits")
+@router.get("/limits", dependencies=[USER])
 def upload_limits() -> dict:
     return {
         "document_extensions": [".txt", ".md", ".pdf", ".docx", ".html", ".htm"],

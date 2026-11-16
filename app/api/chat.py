@@ -7,11 +7,21 @@ from app.rag.support_verifier import VerifierUnavailable
 from app.retrieval.reranker import RerankerUnavailable
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.retrieval import RetrievalResponse, RetrievedChunk
+from app.security.access import USER_CHAT
 
 router = APIRouter(tags=["chat"])
 
 
-@router.post("/chat", response_model=ChatResponse)
+def chat_outcome(result) -> str:
+    """A bounded label for the metrics: what happened to the question, never what it said."""
+    if result.safety_warning:
+        return "safety"
+    if (result.validation or {}).get("status") == "failed":
+        return "failed"
+    return "answered" if result.sources else "refused"
+
+
+@router.post("/chat", response_model=ChatResponse, dependencies=[USER_CHAT])
 def chat(payload: ChatRequest, request: Request) -> ChatResponse:
     try:
         result = request.app.state.rag_service.chat(
@@ -21,11 +31,13 @@ def chat(payload: ChatRequest, request: Request) -> ChatResponse:
         )
     except (RerankerUnavailable, LLMUnavailable, VerifierUnavailable) as exc:
         # Never answer as if reranking or generation had succeeded, and never as "not in the documents".
+        request.app.state.metrics.chat_outcome("unavailable")
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    request.app.state.metrics.chat_outcome(chat_outcome(result))
     return ChatResponse(**result.__dict__)
 
 
-@router.get("/retrieve", response_model=RetrievalResponse)
+@router.get("/retrieve", response_model=RetrievalResponse, dependencies=[USER_CHAT])
 def retrieve(query: str, request: Request, top_k: int = 5, rag_mode: str = "naive") -> RetrievalResponse:
     service = request.app.state.rag_service
     try:

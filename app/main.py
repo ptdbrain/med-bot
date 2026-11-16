@@ -4,13 +4,34 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
 from app.agent.service import AgentService
 from app.agent.session_store import AgentSessionStore
-from app.api import agent, chat, documents, eval, health, image, ingest, ingest_jobs, upload, video, voice
+from app.api import (
+    agent,
+    auth,
+    chat,
+    documents,
+    eval,
+    health,
+    image,
+    ingest,
+    ingest_jobs,
+    metrics,
+    upload,
+    video,
+    voice,
+)
 from app.config import Settings, get_settings
 from app.jobs.ingest_jobs import IngestJobStore, IngestWorker
+from app.observability.metrics import Metrics
+from app.observability.middleware import ObservabilityMiddleware
 from app.rag.service import RAGService
+from app.security.access import new_limiters
+from app.security.api_keys import ApiKeyStore
+from app.security.middleware import SecurityHeadersMiddleware
+from app.security.production import assert_production_ready
 from app.utils.logging import configure_logging
 
 
@@ -28,21 +49,44 @@ async def lifespan(application: FastAPI):
 
 def create_app(settings: Settings | None = None, rag_service: RAGService | None = None) -> FastAPI:
     """`rag_service` lets tests inject a service built with fake providers (it must use the same settings)."""
-    configure_logging()
     settings = settings or get_settings()
+    assert_production_ready(settings)  # before anything is opened: an unsafe production service never starts
+    configure_logging(settings.log_format)
+    production = settings.deploy_env == "production"
     application = FastAPI(
         title=settings.project_name,
         description="Medical education RAG copilot with citations and safety guardrails.",
         version="0.1.0",
         lifespan=lifespan,
+        docs_url=None if production else "/docs",
+        redoc_url=None if production else "/redoc",
+        openapi_url=None if production else "/openapi.json",
     )
-    application.add_middleware(
-        CORSMiddleware,
-        allow_origins=list(settings.frontend_origins),
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    if production:
+        # Bearer tokens, not cookies: no credentialed cross-origin requests, and only what the web app sends.
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(settings.frontend_origins),
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+        )
+    else:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(settings.frontend_origins),
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+    application.state.metrics = Metrics()
+    application.add_middleware(ObservabilityMiddleware, metrics=application.state.metrics)
+    application.add_middleware(SecurityHeadersMiddleware)
+    if settings.allowed_hosts:
+        application.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+    application.state.settings = settings
+    application.state.api_keys = ApiKeyStore(settings.api_keys_file) if settings.api_keys_file else None
+    application.state.limiter, application.state.failure_limiter = new_limiters()
     application.state.rag_service = rag_service or RAGService(settings)
     application.state.ingest_jobs = IngestJobStore(settings.data_dir / "indexes" / "ingest_jobs.db")
     application.state.ingest_worker = IngestWorker(
@@ -59,7 +103,10 @@ def create_app(settings: Settings | None = None, rag_service: RAGService | None 
         ),
         external_ingestion_enabled=settings.agent_external_ingestion_enabled,
     )
+    application.state.metrics.bind(application.state.ingest_jobs, application.state.rag_service)
     application.include_router(health.router)
+    application.include_router(auth.router)
+    application.include_router(metrics.router)
     application.include_router(ingest_jobs.router)
     application.include_router(ingest.router)
     application.include_router(upload.router)

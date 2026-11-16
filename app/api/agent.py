@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.agent.schemas import AgentRequest, AgentRunResponse, ConfirmationRequest, SourceProposalRequest
 from app.agent.session_store import TraceBusy, TraceConflict
+from app.security.access import USER, USER_CHAT
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -42,7 +43,7 @@ def invoke(fn, *args):
         raise HTTPException(code, message) from exc
 
 
-@router.get("/capabilities")
+@router.get("/capabilities", dependencies=[USER])
 def capabilities(request: Request):
     agent = service(request)
     return {
@@ -54,17 +55,17 @@ def capabilities(request: Request):
     }
 
 
-@router.post("/run", response_model=AgentRunResponse)
+@router.post("/run", response_model=AgentRunResponse, dependencies=[USER_CHAT])
 def run_agent(payload: AgentRequest, request: Request):
     return invoke(service(request).run, payload)
 
 
-@router.post("/source-proposals", response_model=AgentRunResponse)
+@router.post("/source-proposals", response_model=AgentRunResponse, dependencies=[USER_CHAT])
 def propose(payload: SourceProposalRequest, request: Request):
     return invoke(service(request).propose_source, payload.request, payload.url)
 
 
-@router.get("/{trace_id}", response_model=AgentRunResponse)
+@router.get("/{trace_id}", response_model=AgentRunResponse, dependencies=[USER])
 def get_trace(trace_id: str, request: Request):
     response = service(request).get_response(trace_id)
     if response is None:
@@ -72,12 +73,12 @@ def get_trace(trace_id: str, request: Request):
     return response
 
 
-@router.post("/{trace_id}/resume", response_model=AgentRunResponse)
+@router.post("/{trace_id}/resume", response_model=AgentRunResponse, dependencies=[USER_CHAT])
 def resume(trace_id: str, request: Request):
     return invoke(service(request).resume, trace_id)
 
 
-@router.post("/{trace_id}/cancel", response_model=AgentRunResponse)
+@router.post("/{trace_id}/cancel", response_model=AgentRunResponse, dependencies=[USER])
 def cancel(trace_id: str, request: Request):
     response = service(request).cancel_response(trace_id)
     if response is None:
@@ -85,6 +86,6 @@ def cancel(trace_id: str, request: Request):
     return response
 
 
-@router.post("/{trace_id}/confirm", response_model=AgentRunResponse)
+@router.post("/{trace_id}/confirm", response_model=AgentRunResponse, dependencies=[USER_CHAT])
 def confirm(trace_id: str, payload: ConfirmationRequest, request: Request):
     return invoke(service(request).confirm, trace_id, payload)
