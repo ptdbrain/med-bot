@@ -1,0 +1,40 @@
+# API only, for a deployment whose web app is hosted elsewhere (Vercel). The browser calls this host directly, so
+# the application itself answers CORS (FRONTEND_ORIGINS); do not add CORS headers here.
+{
+	email {$ACME_EMAIL}
+	servers {
+		timeouts {
+			read_header 10s
+		}
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# Operational endpoints are reachable only from inside the Docker network. A `handle` block is needed:
+	# a bare `respond` would run after the proxy handler below and never be reached.
+	@internal path /metrics /metrics/*
+	handle @internal {
+		respond 404
+	}
+
+	handle {
+		request_body {
+			max_size 20MB
+		}
+		reverse_proxy backend:8000 {
+			# Generation can take tens of seconds on CPU; fail the request, not the connection pool.
+			transport http {
+				response_header_timeout 200s
+			}
+		}
+	}
+}

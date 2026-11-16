@@ -15,3 +15,14 @@ web/.next
 web/coverage
 web/playwright-report
 web/test-results
+# Production backend image: nothing but the sample corpus is needed from data/.
+data/logs
+data/reports
+data/fixtures
+data/jobs
+data/.pytest-*
+web
+docs
+tests
+evaluation
+.superpowers

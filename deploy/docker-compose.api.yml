@@ -1,0 +1,16 @@
+# Override for "web on Vercel, API on this host": serves only the API behind Caddy and does not start the web
+# container. Use it together with the base file:
+#
+#   docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.api.yml \
+#     --env-file deploy/.env.production up -d --build
+#
+# Environment: deploy/env.production.vercel.example. Procedure: docs/runbooks/production.md, "Web on Vercel".
+services:
+  caddy:
+    volumes:
+      - ./Caddyfile.api:/etc/caddy/Caddyfile:ro,z  # z: relabel for SELinux hosts (ignored elsewhere)
+    depends_on: !override
+      backend:
+        condition: service_healthy
+  web:
+    profiles: ["self-hosted-web"]  # off unless asked for

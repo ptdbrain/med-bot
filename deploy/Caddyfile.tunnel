@@ -1,0 +1,51 @@
+# API only, reached through a Cloudflare Tunnel (deploy/docker-compose.tunnel.yml). The tunnel client dials out to
+# Cloudflare, which terminates TLS on the public name, so this listener is plain HTTP, has no published port and
+# is reachable only from the `cloudflared` container on the `stack` network. The browser (a web app on Vercel)
+# calls the API directly, so the application itself answers CORS (FRONTEND_ORIGINS); do not add CORS headers here.
+{
+	auto_https off
+	servers {
+		# The only peer that can connect is the tunnel container (a private address), so the visitor address it
+		# reports in Cf-Connecting-Ip is trusted. Cloudflare sets that header itself and overwrites a copy sent
+		# by the visitor. Without this every visitor would share the tunnel's address, and ten wrong keys from
+		# one person would lock everybody out (the sign-in throttle is per address).
+		trusted_proxies static private_ranges
+		client_ip_headers Cf-Connecting-Ip
+		timeouts {
+			read_header 10s
+		}
+	}
+}
+
+:8080 {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# Operational endpoints are not exposed. A `handle` block is needed: a bare `respond` would run after the
+	# proxy handler below and never be reached.
+	@internal path /metrics /metrics/*
+	handle @internal {
+		respond 404
+	}
+
+	handle {
+		request_body {
+			max_size 20MB
+		}
+		reverse_proxy backend:8000 {
+			# One clean address for the application's per-address throttle, whatever the visitor sent in
+			# X-Forwarded-For (the backend trusts the left-most value of that header).
+			header_up X-Forwarded-For {client_ip}
+			# Generation can take tens of seconds on CPU; fail the request, not the connection pool.
+			transport http {
+				response_header_timeout 200s
+			}
+		}
+	}
+}

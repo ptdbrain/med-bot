@@ -1,0 +1,49 @@
+# Override for "web on Vercel, API on a machine without a public address" (a home or office computer behind NAT):
+# no ports are published; a Cloudflare Tunnel client inside the stack dials out and carries the traffic.
+#
+#   docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.api.yml -f deploy/docker-compose.tunnel.yml \
+#     --env-file deploy/.env.production --profile tunnel up -d --build
+#
+# Profiles: `tunnel` = a named tunnel (stable address; needs a domain on Cloudflare and TUNNEL_TOKEN),
+#           `tunnel-quick` = a trial address like https://random-words.trycloudflare.com that CHANGES on every start
+#           and that Cloudflare offers for testing only (the web app would have to be rebuilt each time).
+# Environment: deploy/env.production.tunnel.example. Procedure: docs/runbooks/production.md, "Web on Vercel".
+services:
+  caddy:
+    ports: !override []  # nothing is published on the host
+    volumes:
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro,z  # z: relabel for SELinux hosts (ignored elsewhere)
+    depends_on: !override
+      backend:
+        condition: service_healthy
+
+  cloudflared:
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    image: cloudflare/cloudflared:2026.11.0
+    # The public host name -> http://caddy:8080 mapping is set in the Cloudflare dashboard for this tunnel.
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      - caddy
+    networks: [stack]
+
+  cloudflared-quick:
+    profiles: ["tunnel-quick"]
+    restart: unless-stopped
+    image: cloudflare/cloudflared:2026.11.0
+    command: tunnel --no-autoupdate --url http://caddy:8080
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      - caddy
+    networks: [stack]

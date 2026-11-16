@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install (no model downloads; optional model tests stay skipped)
+        run: |
+          pip install -r requirements.txt -r requirements-nlp.txt -r requirements-ocr.txt -r requirements-tokenization.txt
+      - name: Lint and format
+        run: |
+          ruff check app scripts tests services
+          black --check app scripts tests services
+      - name: Tests
+        run: python -m pytest tests -q
+
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: /api
+
+  images:
+    runs-on: ubuntu-24.04
+    needs: [backend, web]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Production compose file is valid
+        run: |
+          cp deploy/env.production.example deploy/.env.production
+          docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production config --quiet
+          cp deploy/env.production.vercel.example deploy/.env.production
+          docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.api.yml --env-file deploy/.env.production config --quiet
+          cp deploy/env.production.tunnel.example deploy/.env.production
+          docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.api.yml -f deploy/docker-compose.tunnel.yml \
+            --env-file deploy/.env.production --profile tunnel --profile tunnel-quick config --quiet
+          cp deploy/env.production.funnel.example deploy/.env.production
+          docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.api.yml -f deploy/docker-compose.funnel.yml \
+            --env-file deploy/.env.production config --quiet
+      - name: Caddy configurations are valid
+        run: |
+          for file in Caddyfile Caddyfile.api Caddyfile.tunnel Caddyfile.funnel; do
+            docker run --rm -e SITE_ADDRESS=api.example.org -e ACME_EMAIL=ops@example.org \
+              -v "$PWD/deploy/$file:/etc/caddy/Caddyfile:ro" caddy:2.9-alpine caddy validate --config /etc/caddy/Caddyfile
+          done
+      - name: Backend image builds (without models, to keep CI fast)
+        run: docker build -f deploy/backend.Dockerfile --build-arg INSTALL_RAG=false --build-arg INSTALL_OCR=false -t medtutor-backend:ci .
+      - name: Web image builds
+        run: docker build -t medtutor-web:ci web

@@ -27,3 +27,12 @@ web/coverage/
 web/playwright-report/
 web/test-results/
 web/.next-start.*.log
+
+# Production deployment: environment, secrets and local models never go into git.
+deploy/.env.production
+deploy/secrets/
+deploy/models/
+
+# Vercel CLI link to a project (written by `vercel link`).
+.vercel
+web/.vercel

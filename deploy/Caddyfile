@@ -1,0 +1,48 @@
+# TLS termination and routing. SITE_ADDRESS is the public host name (certificates come from Let's Encrypt);
+# `localhost` uses Caddy's own certificate authority, which is how the stack is tested on one machine.
+{
+	email {$ACME_EMAIL}
+	servers {
+		timeouts {
+			read_header 10s
+		}
+	}
+}
+
+{$SITE_ADDRESS:localhost} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# blob: lets the app open an original PDF it fetched with the access key.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# Operational endpoints are reachable only from inside the Docker network. A `handle` block is needed:
+	# a bare `respond` would run after `handle_path` below and never be reached.
+	@internal path /api/metrics /api/metrics/*
+	handle @internal {
+		respond 404
+	}
+
+	handle_path /api/* {
+		request_body {
+			max_size 20MB
+		}
+		reverse_proxy backend:8000 {
+			# Generation can take tens of seconds on CPU; fail the request, not the connection pool.
+			transport http {
+				response_header_timeout 200s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

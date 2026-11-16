@@ -1,0 +1,17 @@
+# Override for "web on Vercel, API on this machine reached through Tailscale Funnel" (a computer behind NAT, no domain
+# needed). Caddy listens on the host's loopback address only; `tailscale funnel` publishes it with a stable name:
+#
+#   docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.api.yml -f deploy/docker-compose.funnel.yml \
+#     --env-file deploy/.env.production up -d --build
+#   tailscale funnel --bg --https=443 http://127.0.0.1:8080
+#
+# Environment: deploy/env.production.funnel.example. Procedure: docs/runbooks/production.md, section 9.2.
+services:
+  caddy:
+    ports: !override
+      - "127.0.0.1:8080:8080"  # loopback only: Tailscale Funnel is the only way in from the internet
+    volumes:
+      - ./Caddyfile.funnel:/etc/caddy/Caddyfile:ro,z  # z: relabel for SELinux hosts (ignored elsewhere)
+    depends_on: !override
+      backend:
+        condition: service_healthy
