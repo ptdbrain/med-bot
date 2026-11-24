@@ -20,6 +20,7 @@ from app.ingestion.tokenization import (
     TokenCounter,
 )
 from app.llm.base import source_header
+from app.observability import tracing
 from app.retrieval.context_budget import anchor_span, window_around
 from app.schemas.document import Chunk, SearchResult
 
@@ -158,6 +159,7 @@ class GenerationContext:
         min_item_tokens: int = 48,
         verifier=None,
         support_policy: str = "strict",
+        sanitize_sources: bool = True,
     ) -> None:
         if support_policy not in {"strict", "lenient"}:
             raise ValueError("support_policy must be strict or lenient")
@@ -171,6 +173,8 @@ class GenerationContext:
         # How generated answers are checked against the packed sources (Task 13); None = not verified.
         self.verifier = verifier
         self.support_policy = support_policy
+        # Drop sentences that address the assistant (indirect prompt injection) before packing.
+        self.sanitize_sources = sanitize_sources
 
     @classmethod
     def unbounded(cls, verifier=None) -> GenerationContext:
@@ -184,5 +188,6 @@ class GenerationContext:
         fixed = overhead(question) if callable(overhead) else question
         return max(0, self.context_window - self.output_reserve - self.safety_margin - self.counter.count(fixed))
 
+    @tracing.traced("pack")
     def pack(self, llm, question: str, results: list[SearchResult]) -> PackedContext:
         return self.builder.pack(question, results, input_budget=self.input_budget(llm, question))

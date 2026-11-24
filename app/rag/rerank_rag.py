@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from app.llm.base import LLMProvider
 from app.llm.mock_llm import INSUFFICIENT_CONTEXT_MESSAGE
+from app.observability import tracing
 from app.rag.context_builder import GenerationContext
 from app.rag.naive_rag import RagOutput, generate_grounded
 from app.retrieval.relevance import RelevancePolicy
@@ -77,9 +78,11 @@ class RerankRAG:
             return [], []
         score = getattr(self.reranker, "score", None)
         if not callable(score):  # rerankers without a separate scoring step
-            reranked = self.reranker.rerank(question, candidates, top_k=top_k)
+            with tracing.span("rerank", candidates=len(candidates)):
+                reranked = self.reranker.rerank(question, candidates, top_k=top_k)
             return reranked, self.relevance.decisions(question, reranked)
-        scored = score(question, candidates)
+        with tracing.span("rerank", candidates=len(candidates)):
+            scored = score(question, candidates)
         decisions = self.relevance.decisions(question, scored)
         accepted = [result for result, decision in zip(scored, decisions, strict=True) if decision.accepted]
         return select_diverse(accepted, top_k=top_k, diversity_lambda=self.diversity_lambda), decisions

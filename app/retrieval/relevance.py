@@ -14,6 +14,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
+from app.observability import tracing
 from app.retrieval.query_normalizer import normalize_query, sparse_tokens
 from app.retrieval.vector_store import tokenize
 from app.schemas.document import SearchResult
@@ -237,9 +238,11 @@ class RelevancePolicy:
             return decide(True, "lexical_coverage")
         return decide(False, "lexical_coverage_low" if overlap else "no_lexical_anchor")
 
+    @tracing.traced("relevance")
     def decisions(self, query: str, results: list[SearchResult]) -> list[RelevanceDecision]:
         return [self.evaluate(query, result) for result in results]
 
+    @tracing.traced("relevance")
     def filter(self, query: str, results: list[SearchResult]) -> list[SearchResult]:
         return [result for result in results if self.evaluate(query, result).accepted]
 

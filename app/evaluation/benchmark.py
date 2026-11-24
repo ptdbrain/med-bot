@@ -502,8 +502,36 @@ def evaluate_system(config: dict, system: dict, cases: list, manifest: dict, cor
                 "p95": percentile(answer_times, 0.95),
             },
         },
+        "usage": usage_summary(records),
         "errors": errors,
         "predictions": list(per_case.values()),
+    }
+
+
+def usage_summary(records: list[dict]) -> dict:
+    """Per-question model calls, tokens and estimated cost, and per-stage p50/p95 milliseconds of the answer path.
+
+    Machine-dependent like latency, so the regression check ignores it."""
+    usages = [record["usage"] for record in records if record.get("usage")]
+    if not usages:
+        return {"questions": 0}
+    stages = sorted({name for usage in usages for name in usage["stages_ms"]})
+    return {
+        "questions": len(usages),
+        "llm_calls_per_question": round(mean(usage["llm_calls"] for usage in usages), 3),
+        "prompt_tokens_per_question": round(mean(usage["prompt_tokens"] for usage in usages), 1),
+        "completion_tokens_per_question": round(mean(usage["completion_tokens"] for usage in usages), 1),
+        "cost_usd_per_question": round(mean(usage["cost_usd"] for usage in usages), 8),
+        "cost_usd_total": round(sum(usage["cost_usd"] for usage in usages), 6),
+        "stage_ms": {
+            name: {
+                "questions": len(values),
+                "p50": round(percentile(values, 0.5), 1),
+                "p95": round(percentile(values, 0.95), 1),
+            }
+            for name in stages
+            if (values := [usage["stages_ms"][name] for usage in usages if name in usage["stages_ms"]])
+        },
     }
 
 

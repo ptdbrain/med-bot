@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.config import Settings, get_settings
@@ -24,6 +24,7 @@ from app.ingestion.uploads import raw_path, upload_extension
 from app.ingestion.video_processor import VideoProcessor
 from app.llm.base import LLMProvider
 from app.llm.factory import create_llm
+from app.observability import tracing
 from app.rag.agentic_router import RuleBasedAgenticRouter
 from app.rag.context_builder import GenerationContext, PackedContext, create_generation_counter
 from app.rag.corrective_rag import CorrectiveRAG
@@ -78,6 +79,20 @@ class ChatResult:
     context: dict | None = None
     # Answer gate: {status: valid|repaired|failed, errors, attempts, trace_id}.
     validation: dict | None = None
+    # Stage timings, model calls, tokens and estimated cost (app/observability/tracing.py); no question text.
+    trace: dict | None = None
+
+
+def _score_answer(active: tracing.Trace, result: ChatResult) -> None:
+    """What happened to this answer, for monitoring: numbers and status words only."""
+    validation = result.validation or {}
+    active.score("answered", bool(result.sources))
+    active.score("safety_blocked", result.safety_warning is not None)
+    if validation.get("status"):
+        active.score("validation_status", str(validation["status"]))
+    support = validation.get("support") or {}
+    if support.get("total"):
+        active.score("claim_support_rate", round(support["supported"] / support["total"], 4))
 
 
 class RAGService:
@@ -91,6 +106,8 @@ class RAGService:
         ocr_provider: OCRProvider | None = None,
     ) -> None:
         self.settings = settings or get_settings()
+        # Called with every finished chat trace (metrics, a log line, an OpenTelemetry exporter); set by create_app.
+        self.trace_listeners: list = []
         ensure_directory(self.settings.data_dir / "indexes")
         self.metadata_store = SQLiteMetadataStore(self.settings.metadata_db_path)
         self.embedding_provider = (
@@ -104,7 +121,11 @@ class RAGService:
             vector_store = create_vector_store(
                 generation_settings(self.settings, self.index_generation.number), self.embedding_provider
             )
-        self.vector_store = ActiveVectorStore(vector_store, self.metadata_store, self.index_generation.number)
+        # With API keys, every read is limited to the request's documents (app/retrieval/access_scope.py).
+        self.require_document_scope = self.settings.auth_mode == "api_key"
+        self.vector_store = ActiveVectorStore(
+            vector_store, self.metadata_store, self.index_generation.number, require_scope=self.require_document_scope
+        )
         self.ocr_provider = ocr_provider if ocr_provider is not None else create_ocr_provider(self.settings)
         if is_real_ocr(self.ocr_provider) and self.settings.ocr_cache_enabled:
             self.ocr_provider = CachingOCRProvider(self.ocr_provider, self.settings.data_dir / "indexes" / "ocr_cache")
@@ -128,7 +149,7 @@ class RAGService:
         captioner = MockImageCaptioner() if self.settings.image_caption_provider == "mock" else None
         self.image_processor = ImageProcessor(self.ocr_provider, captioner)
         self.video_processor = VideoProcessor(speech_provider)
-        self.bm25_store = ActiveBM25Store(self.metadata_store)
+        self.bm25_store = ActiveBM25Store(self.metadata_store, require_scope=self.require_document_scope)
         # One relevance policy for every mode; thresholds per model from the calibration artifact (provisional).
         self.relevance_policy = RelevancePolicy.from_artifact(
             self.settings.relevance_calibration_path,
@@ -144,6 +165,7 @@ class RAGService:
             safety_margin=self.settings.llm_context_safety_margin,
             verifier=create_support_verifier(self.settings, self.llm),
             support_policy=self.settings.answer_support_policy,
+            sanitize_sources=self.settings.source_sanitizer,
         )
         self.naive_rag = NaiveRAG(
             self.vector_store,
@@ -289,7 +311,12 @@ class RAGService:
         return None
 
     def list_documents(self) -> list[dict]:
-        return self.metadata_store.list_documents()
+        """Active documents the current request may read (all of them for an administrator)."""
+        from app.retrieval import access_scope
+
+        documents = self.metadata_store.list_documents()
+        visible = access_scope.visible_revisions(self.metadata_store, required=self.require_document_scope)
+        return documents if visible is None else [doc for doc in documents if doc["doc_id"] in visible]
 
     def delete_document(self, doc_id: str) -> bool:
         """Delete the document whose active revision is `doc_id` (tombstone, then garbage collection)."""
@@ -333,16 +360,32 @@ class RAGService:
         result = self.pipeline.ingest_document(processed.document, content)
         return result, processed.transcription
 
-    def chat(self, question: str, rag_mode: str = "naive", top_k: int = 5) -> ChatResult:
-        # One snapshot per request: dense, BM25 and parent expansion read the same revisions.
-        with self.metadata_store.reader():
-            return self._chat(question, rag_mode, top_k)
+    def chat(self, question: str, rag_mode: str = "naive", top_k: int = 5, on_event=None) -> ChatResult:
+        """`on_event` receives live progress (stage names and counts only) for a streaming response."""
+        mode = rag_mode.strip().lower() or "naive"
+        with (
+            tracing.trace(
+                "chat",
+                listeners=self.trace_listeners,
+                on_event=on_event,
+                price_input_per_mtok=self.settings.llm_price_input_per_mtok,
+                price_output_per_mtok=self.settings.llm_price_output_per_mtok,
+                mode=mode if mode in SUPPORTED_RAG_MODES else "unsupported",
+                top_k=top_k,
+            ) as active,
+            self.metadata_store.reader(),
+        ):
+            # One snapshot per request: dense, BM25 and parent expansion read the same revisions.
+            result = self._chat(question, rag_mode, top_k)
+            _score_answer(active, result)
+        return replace(result, trace=active.summary())
 
     def _chat(self, question: str, rag_mode: str, top_k: int) -> ChatResult:
         # Precomposed Unicode for every mode: decomposed Vietnamese tokenizes differently in the embedding model.
         clean_question = normalize_query(redact_pii(question)).dense_text
         mode = rag_mode.strip().lower() or "naive"
-        safety = self.guardrails.check(clean_question)
+        with tracing.span("guardrails"):
+            safety = self.guardrails.check(clean_question)
         if not safety.allowed:
             return self._format_output(
                 RagOutput(

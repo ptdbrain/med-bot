@@ -31,6 +31,33 @@ def _origin_problem(origin: str) -> str | None:
     return None
 
 
+def _llm_api_problems(settings: Settings) -> list[str]:
+    """A hosted generator receives the question and the retrieved passages, so it must be reached over https."""
+    problems = []
+    parsed = urlparse(settings.llm_api_base)
+    if not settings.llm_api_base:
+        problems.append("llm_api_base must be set (LLM_API_BASE) for llm_provider=openai-compatible")
+    elif parsed.scheme != "https" or (parsed.hostname or "") in LOCAL_HOSTS:
+        problems.append(f"llm_api_base must be an https URL that is not localhost (got '{settings.llm_api_base}')")
+    if not settings.llm_api_key:
+        problems.append("llm_api_key must be set (LLM_API_KEY) for llm_provider=openai-compatible")
+    if not settings.llm_api_model:
+        problems.append("llm_api_model must be set (LLM_API_MODEL) for llm_provider=openai-compatible")
+    return problems
+
+
+def _langfuse_problems(settings: Settings) -> list[str]:
+    """Traces hold no text, but the secret key travels with them: https, or a Langfuse on this machine or network."""
+    if not settings.langfuse_public_key:
+        return []
+    parsed = urlparse(settings.langfuse_base_url)
+    host = parsed.hostname or ""
+    internal = host in LOCAL_HOSTS or (host and "." not in host)
+    if parsed.scheme == "https" or (parsed.scheme == "http" and internal):
+        return []
+    return [f"langfuse_base_url must be https, or http to a local service (got '{settings.langfuse_base_url}')"]
+
+
 def production_problems(settings: Settings) -> list[str]:
     if settings.deploy_env != "production":
         return []
@@ -49,10 +76,13 @@ def production_problems(settings: Settings) -> list[str]:
             problems.append(str(exc))
     if settings.llm_provider == "mock" or settings.use_mock_llm:
         problems.append("llm_provider must be a real generator, not mock")
+    if settings.llm_provider.strip().lower() == "openai-compatible":
+        problems += _llm_api_problems(settings)
     if settings.embedding_provider == "lexical":
         problems.append("embedding_provider must be a real embedding model, not lexical")
     if settings.vector_store_provider == "memory":
         problems.append("vector_store_provider must be sqlite-dense or qdrant, not memory")
+    problems += _langfuse_problems(settings)
     problems += [problem for origin in settings.frontend_origins if (problem := _origin_problem(origin))]
     if not settings.allowed_hosts:
         problems.append("allowed_hosts must list the public host names (ALLOWED_HOSTS)")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -12,6 +13,28 @@ class Settings:
     project_name: str = "MedTutor Multimodal RAG Copilot"
     llm_provider: str = "mock"
     openai_api_key: str = field(default="", repr=False)
+    # Provider "openai-compatible": any server speaking the OpenAI chat-completions format. The question and the
+    # retrieved passages are sent to it; the key comes from the environment only and is never logged.
+    llm_api_base: str = ""
+    llm_api_key: str = field(default="", repr=False)
+    llm_api_model: str = ""
+    llm_api_response_format: str = "json_object"
+    llm_api_timeout_seconds: int = 60
+    # Estimated cost per million tokens for traces and metrics (0 = not priced, e.g. a local model).
+    llm_price_input_per_mtok: float = 0.0
+    llm_price_output_per_mtok: float = 0.0
+    # Optional OpenTelemetry export of request traces (no question or answer text): an OTLP/HTTP endpoint such as
+    # http://localhost:4318 (Phoenix, Langfuse, Jaeger, an OTel collector). Empty = off. Needs requirements-otel.txt.
+    otel_endpoint: str = ""
+    otel_service_name: str = "medtutor-api"
+    # Langfuse (requirements-langfuse.txt): off unless both keys are set. Receives timings, model calls, tokens, cost and
+    # quality scores; never question, source or answer text.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = field(default="", repr=False)
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_environment: str = "default"
+    # Remove sentences that address the assistant from retrieved passages before generation (app/safety).
+    source_sanitizer: bool = True
     # Hosted stages (provider "http") call the project's /v1 inference gateway; nothing is sent elsewhere.
     # Fingerprints are declared, never inferred from responses; the token comes from the environment only.
     gateway_url: str = ""
@@ -112,6 +135,10 @@ class Settings:
     index_path: Path = Path("data/indexes/vector_store.json")
     dense_index_path: Path = Path("data/indexes/dense_vectors.db")
     metadata_db_path: Path = Path("data/indexes/metadata.db")
+    # What drives the agent's plan: "native" (a loop) or "langgraph" (requirements-langgraph.txt).
+    agent_engine: str = "native"
+    # Model calls of one agent answer: the draft, a verdict per claim and at most one repair.
+    agent_answer_timeout_seconds: float = 90.0
     agent_external_ingestion_enabled: bool = False
     agent_session_retention_seconds: int = 86400
     agent_confirmation_ttl_seconds: int = 300
@@ -191,6 +218,20 @@ class Settings:
             raise ValueError("llm_context_window must leave at least 256 tokens after the output reserve and margin")
         if self.llm_output_reserve < self.ollama_num_predict:
             raise ValueError("llm_output_reserve must be at least ollama_num_predict")
+        if self.llm_api_response_format not in {"json_object", "json_schema", "none"}:
+            raise ValueError("llm_api_response_format must be json_object, json_schema or none")
+        if self.llm_api_timeout_seconds <= 0:
+            raise ValueError("llm_api_timeout_seconds must be positive")
+        if min(self.llm_price_input_per_mtok, self.llm_price_output_per_mtok) < 0:
+            raise ValueError("LLM prices must not be negative")
+        if self.agent_engine not in {"native", "langgraph"}:
+            raise ValueError("agent_engine must be native or langgraph")
+        if self.agent_answer_timeout_seconds <= 0:
+            raise ValueError("agent_answer_timeout_seconds must be positive")
+        if bool(self.langfuse_public_key) != bool(self.langfuse_secret_key):
+            raise ValueError("set both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY, or neither")
+        if not re.fullmatch(r"(?!langfuse)[a-z0-9_-]{1,40}", self.langfuse_environment):
+            raise ValueError("langfuse_environment: lowercase letters, digits, - and _, not starting with 'langfuse'")
         if not 0 <= self.http_max_retries <= 2:
             raise ValueError("http_max_retries must be between 0 and 2")
         if min(self.http_connect_timeout_seconds, self.http_read_timeout_seconds, self.http_deadline_seconds) <= 0:
@@ -262,6 +303,10 @@ _PROFILE_ENV_FIELDS = {
     "OLLAMA_BASE_URL": "ollama_base_url",
     "OLLAMA_MODEL": "ollama_model",
     "OLLAMA_TIMEOUT_SECONDS": "ollama_timeout_seconds",
+    "LLM_API_BASE": "llm_api_base",
+    "LLM_API_MODEL": "llm_api_model",
+    "LLM_API_RESPONSE_FORMAT": "llm_api_response_format",
+    "LLM_API_TIMEOUT_SECONDS": "llm_api_timeout_seconds",
     "EMBEDDING_PROVIDER": "embedding_provider",
     "EMBEDDING_MODEL": "embedding_model",
     "EMBEDDING_DEVICE": "embedding_device",
@@ -281,6 +326,7 @@ _PROFILE_ENV_FIELDS = {
     "CHUNK_UNIT": "chunk_unit",
     "CHUNK_TOKENIZER": "chunk_tokenizer",
     "SUPPORT_VERIFIER": "support_verifier",
+    "SOURCE_SANITIZER": "source_sanitizer",
     "GATEWAY_URL": "gateway_url",
     "GATEWAY_TOKEN": "gateway_token",
     "LLM_HTTP_FINGERPRINT": "llm_http_fingerprint",
@@ -294,11 +340,11 @@ _PROFILE_ENV_FIELDS = {
 def _parse_profile_value(field_name: str, value: str) -> object:
     if field_name in {"data_dir", "dense_index_path"}:
         return Path(value)
-    if field_name == "use_mock_llm":
+    if field_name in {"use_mock_llm", "source_sanitizer"}:
         return value.strip().lower() in {"1", "true", "yes", "on"}
     if field_name == "embedding_dimension":
         return int(value)
-    if field_name == "ollama_timeout_seconds":
+    if field_name in {"ollama_timeout_seconds", "llm_api_timeout_seconds"}:
         return int(value)
     if field_name == "ocr_languages":
         return _split_csv(value)
@@ -331,7 +377,7 @@ def resolve_profile(name: str, overrides: dict[str, str] | None = None) -> Setti
     return replace(_settings_from_environment(), profile_name=profile, **values)
 
 
-SECRET_FIELDS = frozenset({"gateway_token", "openai_api_key"})
+SECRET_FIELDS = frozenset({"gateway_token", "openai_api_key", "llm_api_key"})
 
 
 def redacted_settings(settings: Settings) -> dict:
@@ -372,6 +418,20 @@ def _settings_from_environment() -> Settings:
     return Settings(
         llm_provider=os.getenv("LLM_PROVIDER", "mock"),
         openai_api_key=os.getenv("OPENAI_API_KEY", ""),
+        llm_api_base=os.getenv("LLM_API_BASE", "").strip().rstrip("/"),
+        llm_api_key=os.getenv("LLM_API_KEY", ""),
+        llm_api_model=os.getenv("LLM_API_MODEL", "").strip(),
+        llm_api_response_format=os.getenv("LLM_API_RESPONSE_FORMAT", "json_object").strip().lower(),
+        llm_api_timeout_seconds=int(os.getenv("LLM_API_TIMEOUT_SECONDS", "60")),
+        llm_price_input_per_mtok=float(os.getenv("LLM_PRICE_INPUT_PER_MTOK", "0")),
+        llm_price_output_per_mtok=float(os.getenv("LLM_PRICE_OUTPUT_PER_MTOK", "0")),
+        otel_endpoint=os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip().rstrip("/"),
+        otel_service_name=os.getenv("OTEL_SERVICE_NAME", "medtutor-api").strip() or "medtutor-api",
+        langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY", "").strip(),
+        langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY", "").strip(),
+        langfuse_base_url=(os.getenv("LANGFUSE_BASE_URL", "").strip() or "https://cloud.langfuse.com").rstrip("/"),
+        langfuse_environment=os.getenv("LANGFUSE_TRACING_ENVIRONMENT", "").strip() or "default",
+        source_sanitizer=_bool_env("SOURCE_SANITIZER", True),
         ollama_base_url=os.getenv(
             "OLLAMA_BASE_URL",
             "http://localhost:11434",
@@ -472,6 +532,8 @@ def _settings_from_environment() -> Settings:
             )
         ),
         metadata_db_path=data_dir / "indexes" / "metadata.db",
+        agent_engine=os.getenv("AGENT_ENGINE", "native").strip().lower() or "native",
+        agent_answer_timeout_seconds=float(os.getenv("AGENT_ANSWER_TIMEOUT_SECONDS", "90")),
         agent_external_ingestion_enabled=_bool_env("AGENT_EXTERNAL_INGESTION_ENABLED", False),
         agent_session_retention_seconds=int(os.getenv("AGENT_SESSION_RETENTION_SECONDS", "86400")),
         agent_confirmation_ttl_seconds=int(os.getenv("AGENT_CONFIRMATION_TTL_SECONDS", "300")),

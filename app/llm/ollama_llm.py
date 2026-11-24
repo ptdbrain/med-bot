@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Protocol
 
 import requests
 
 from app.llm.base import LLMProvider, LLMUnavailable, source_header
+from app.observability import tracing
 from app.schemas.answer import AnswerDraft, CitedClaim, GenerationResult
 from app.schemas.document import SearchResult
 
@@ -192,6 +194,7 @@ class OllamaLLM(LLMProvider):
                 **({"num_ctx": self.num_ctx} if self.num_ctx else {}),
             },
         }
+        started = time.perf_counter()
         try:
             response = self.session.post(
                 f"{self.base_url}/api/chat",
@@ -201,7 +204,9 @@ class OllamaLLM(LLMProvider):
             response.raise_for_status()
             body = response.json()
         except Exception as exc:
+            self._record("generate_text", started, outcome="error")
             raise LLMUnavailable(f"Ollama model '{self.model}' không phản hồi tại {self.base_url}: {exc}") from exc
+        self._record("generate_text", started, body)
 
         content = str(body.get("message", {}).get("content", "")).strip()
         if not content:
@@ -227,13 +232,16 @@ class OllamaLLM(LLMProvider):
                 **({"num_ctx": self.num_ctx} if self.num_ctx else {}),
             },
         }
+        started = time.perf_counter()
         try:
             response = self.session.post(f"{self.base_url}/api/chat", json=payload, timeout=self.timeout_seconds)
             response.raise_for_status()
             body = response.json()
         except (requests.RequestException, ValueError) as exc:
+            self._record("generate", started, outcome="timeout" if isinstance(exc, requests.Timeout) else "error")
             # An outage must not look like "the documents do not contain this".
             raise LLMUnavailable(f"Ollama model '{self.model}' không phản hồi tại {self.base_url}: {exc}") from exc
+        self._record("generate", started, body)
         message = body.get("message") or {}
         content = str(message.get("content") or "").strip()
         thinking = str(message.get("thinking") or "").strip()
@@ -257,14 +265,18 @@ class OllamaLLM(LLMProvider):
             "format": JUDGE_SCHEMA,
             "options": {"temperature": 0, "num_predict": 256, **({"num_ctx": self.num_ctx} if self.num_ctx else {})},
         }
+        started = time.perf_counter()
         try:
             response = self.session.post(f"{self.base_url}/api/chat", json=payload, timeout=timeout)
             response.raise_for_status()
             body = response.json()
         except requests.Timeout as exc:
+            self._record("judge", started, outcome="timeout")
             raise TimeoutError(f"Ollama support judge timed out after {timeout}s") from exc
         except requests.RequestException as exc:
+            self._record("judge", started, outcome="error")
             raise LLMUnavailable(f"Ollama model '{self.model}' không phản hồi tại {self.base_url}: {exc}") from exc
+        self._record("judge", started, body)
         content = str((body.get("message") or {}).get("content") or "").strip()
         data = json.loads(content)  # json.JSONDecodeError is a ValueError
         if not isinstance(data, dict):
@@ -274,6 +286,18 @@ class OllamaLLM(LLMProvider):
     def prompt_overhead(self, question: str) -> str:
         longest = max(SYSTEM_PROMPT, STRUCTURED_SYSTEM_PROMPT, key=len)
         return longest + "\n" + self._build_user_prompt(question, [], disable_thinking=True) + REPAIR_ALLOWANCE
+
+    def _record(self, purpose: str, started: float, body: dict | None = None, *, outcome: str = "ok") -> None:
+        """Ollama reports tokens as prompt_eval_count / eval_count."""
+        body = body if isinstance(body, dict) else {}
+        tracing.record_llm(
+            purpose,
+            model=self.model,
+            seconds=time.perf_counter() - started,
+            prompt_tokens=body.get("prompt_eval_count"),
+            completion_tokens=body.get("eval_count"),
+            outcome=outcome,
+        )
 
     def _build_user_prompt(
         self,

@@ -300,7 +300,47 @@ class SQLiteMetadataStore:
                 FROM active_documents a JOIN revisions r ON r.revision_id = a.revision_id
                 ORDER BY a.epoch DESC, a.document_key
                 """).fetchall()
-        return [self._document_row(row) for row in rows]
+        access = self.document_groups()
+        return [self._with_groups(self._document_row(row), access) for row in rows]
+
+    # --- access groups (absent = public; see app/retrieval/access_scope.py) -----------------------------
+
+    @staticmethod
+    def _with_groups(document: dict, access: dict[str, frozenset[str]]) -> dict:
+        return {**document, "groups": sorted(access.get(document["document_key"], ()))}
+
+    def document_groups(self) -> dict[str, frozenset[str]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT document_key, groups_json FROM document_access").fetchall()
+        return {str(key): frozenset(json.loads(groups)) for key, groups in rows}
+
+    def set_document_groups(self, document_key: str, groups) -> list[str]:
+        """Restrict a document to these groups; an empty list makes it public again. Survives new revisions."""
+        from app.retrieval.access_scope import normalize_groups
+
+        names = normalize_groups(groups)
+        with self._transaction() as connection:
+            if names:
+                connection.execute(
+                    "INSERT INTO document_access(document_key, groups_json, updated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(document_key) DO UPDATE SET groups_json = excluded.groups_json, "
+                    "updated_at = excluded.updated_at",
+                    (document_key, json.dumps(names), utc_now()),
+                )
+            else:
+                connection.execute("DELETE FROM document_access WHERE document_key = ?", (document_key,))
+        return names
+
+    def visible_revisions(self, groups: frozenset[str]) -> frozenset[str]:
+        """Active revision IDs readable with these groups: public documents plus those sharing a group."""
+        with self._connect() as connection:
+            rows = connection.execute("""
+                SELECT a.revision_id, d.groups_json
+                FROM active_documents a LEFT JOIN document_access d ON d.document_key = a.document_key
+                """).fetchall()
+        return frozenset(
+            str(revision) for revision, restricted in rows if restricted is None or set(json.loads(restricted)) & groups
+        )
 
     def get_document(self, doc_id: str) -> dict | None:
         """The active document whose current revision is `doc_id`."""
@@ -313,7 +353,7 @@ class SQLiteMetadataStore:
                 """,
                 (doc_id,),
             ).fetchone()
-        return self._document_row(row) if row else None
+        return self._with_groups(self._document_row(row), self.document_groups()) if row else None
 
     def list_parent_sections(self) -> list[dict]:
         with self._connect() as connection:

@@ -1,0 +1,2 @@
+# Optional: run the agent as a LangGraph state graph (AGENT_ENGINE=langgraph). The default engine needs none of this.
+langgraph>=1.2,<2

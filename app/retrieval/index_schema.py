@@ -93,6 +93,11 @@ CREATE TABLE IF NOT EXISTS raw_activations (
     doc_id TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS raw_cleanup (path TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS document_access (
+    document_key TEXT PRIMARY KEY,
+    groups_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 VIEWS = """

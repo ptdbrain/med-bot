@@ -171,6 +171,24 @@ def answer_record(service, case, *, mode: str, top_k: int = 5) -> dict:
         "format_ok": has_required_answer_format(result.answer) if answered else None,
         # Every [n] in a shown answer must name a listed source (ID validity, not human correctness).
         "citation_ids_valid": set(citation_ids(result.answer)) <= source_ids if answered else None,
+        "usage": trace_usage(getattr(result, "trace", None)),
+    }
+
+
+def trace_usage(trace: dict | None) -> dict | None:
+    """Model calls, tokens, estimated cost and per-stage milliseconds of one answer (from its request trace)."""
+    if not trace:
+        return None
+    stages: dict[str, float] = {}
+    for stage in trace.get("stages") or []:
+        stages[stage["name"]] = round(stages.get(stage["name"], 0.0) + stage["ms"], 1)  # e.g. two generate attempts
+    llm = trace.get("llm") or {}
+    return {
+        "llm_calls": llm.get("calls", 0),
+        "prompt_tokens": llm.get("prompt_tokens", 0),
+        "completion_tokens": llm.get("completion_tokens", 0),
+        "cost_usd": llm.get("cost_usd", 0.0),
+        "stages_ms": stages,
     }
 
 

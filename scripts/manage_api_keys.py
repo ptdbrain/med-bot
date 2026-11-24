@@ -17,6 +17,10 @@ import sys
 from app.security.api_keys import ROLES, ApiKeyError, ApiKeyStore
 
 
+def _split(value: str) -> list[str]:
+    return [part for part in (value or "").split(",") if part.strip()]
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--file", default=os.getenv("API_KEYS_FILE"), help="key file (default: $API_KEYS_FILE)")
@@ -24,6 +28,10 @@ def build_parser() -> argparse.ArgumentParser:
     create = commands.add_parser("create", help="issue a key (shown once)")
     create.add_argument("--id", required=True, dest="key_id")
     create.add_argument("--role", required=True, choices=ROLES)
+    create.add_argument("--groups", default="", help="comma-separated document groups this key may read")
+    groups = commands.add_parser("set-groups", help="replace the document groups of a key (empty: public only)")
+    groups.add_argument("--id", required=True, dest="key_id")
+    groups.add_argument("--groups", required=True, help="comma-separated, or '' for none")
     listing = commands.add_parser("list", help="show key ids, roles and status (never the keys)")
     listing.add_argument("--json", action="store_true")
     disable = commands.add_parser("disable", help="revoke a key")
@@ -39,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     store = ApiKeyStore(args.file)
     try:
         if args.command == "create":
-            key = store.create(args.key_id, args.role)
+            key = store.create(args.key_id, args.role, groups=_split(args.groups))
             print(f"Key for '{args.key_id}' ({args.role}). It is shown only once; store it in a password manager:")
             print(key)
         elif args.command == "list":
@@ -49,7 +57,11 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 for row in rows:
                     state = "disabled" if row["disabled"] else "active"
-                    print(f"{row['id']}\t{row['role']}\t{state}\t{row['created_at']}")
+                    groups = ",".join(row["groups"]) or "-"
+                    print(f"{row['id']}\t{row['role']}\t{groups}\t{state}\t{row['created_at']}")
+        elif args.command == "set-groups":
+            names = store.set_groups(args.key_id, _split(args.groups))
+            print(f"Groups of '{args.key_id}': {', '.join(names) or '(none: public documents only)'}.")
         else:
             store.disable(args.key_id)
             print(f"Disabled '{args.key_id}'.")

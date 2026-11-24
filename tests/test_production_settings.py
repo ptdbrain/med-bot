@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.llm.mock_llm import MockLLM
 from app.main import create_app
@@ -106,3 +107,43 @@ def test_the_doctor_reports_every_production_problem_as_an_error_and_nothing_in_
     assert any("auth_mode" in check.message for check in checks)
     assert not is_ready(check_runtime(unsafe))
     assert not [check for check in check_runtime(index_settings(tmp_path)) if check.name == "production"]
+
+
+def test_a_hosted_generator_needs_an_https_api_and_a_key_and_a_model(tmp_path):
+    complete = {
+        "llm_provider": "openai-compatible",
+        "llm_api_base": "https://api.example.org/v1",
+        "llm_api_key": "k",
+        "llm_api_model": "m",
+    }
+    assert production_problems(production_settings(tmp_path, **complete)) == []
+
+    def problems(**override):
+        return production_problems(production_settings(tmp_path, **{**complete, **override}))
+
+    assert any("llm_api_base" in problem for problem in problems(llm_api_base="http://api.example.org/v1"))
+    assert any("llm_api_base" in problem for problem in problems(llm_api_base="https://localhost/v1"))
+    assert any("llm_api_base" in problem for problem in problems(llm_api_base=""))
+    assert any("llm_api_key" in problem for problem in problems(llm_api_key=""))
+    assert any("llm_api_model" in problem for problem in problems(llm_api_model=""))
+    # The rules apply only to that provider.
+    assert production_problems(production_settings(tmp_path, llm_provider="ollama", llm_api_key="")) == []
+
+
+def test_the_web_app_may_use_every_method_the_api_declares(tmp_path):
+    """A route whose method is missing from the production CORS list works in tests and fails in every browser."""
+    app = production_app(tmp_path)
+    client = TestClient(app, base_url="https://med.example.org")
+    methods = {method.upper() for path in app.openapi()["paths"].values() for method in path}
+    assert {"GET", "POST", "PUT", "DELETE"} <= methods
+
+    for method in sorted(methods):
+        response = client.options(
+            "/documents/any/access",
+            headers={
+                "Origin": "https://med.example.org",
+                "Access-Control-Request-Method": method,
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        assert response.status_code == 200, f"{method}: {response.text}"

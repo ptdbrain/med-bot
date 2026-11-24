@@ -11,9 +11,12 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from app.llm.base import LLMUnavailable
 from app.llm.mock_llm import INSUFFICIENT_CONTEXT_MESSAGE
+from app.observability import tracing
 from app.rag.answer_validation import (
     citation_ids,
     neutralize_citations,
@@ -116,6 +119,22 @@ def support_errors(support: list[ClaimSupport], *, strict: bool) -> list[str]:
     return list(dict.fromkeys(errors))
 
 
+class AnswerAbandoned(RuntimeError):
+    """The caller stopped waiting (its time limit passed), so no further model call is made for it."""
+
+
+@dataclass(frozen=True)
+class AnswerAttempt:
+    """What came out of the gate. `errors` empty: `draft` may be shown; otherwise it must not be."""
+
+    draft: AnswerDraft | None
+    errors: list[str]
+    support: list[ClaimSupport]
+    dropped: list[str]
+    generations: int
+    usage: dict
+
+
 class AnswerService:
     """Generation → format/citation validation → claim support, with ONE repair shared by all of them.
 
@@ -131,8 +150,10 @@ class AnswerService:
         max_repairs: int = 1,
         verifier: SupportVerifier | None = None,
         policy: str = "strict",
+        is_abandoned: Callable[[], bool] | None = None,
     ) -> None:
         self.llm = llm
+        self.is_abandoned = is_abandoned
         self.guardrails = guardrails
         self.max_repairs = max_repairs
         self.verifier = verifier
@@ -140,10 +161,14 @@ class AnswerService:
         self.policy = policy
 
     def _check(self, result: GenerationResult, packed: PackedContext) -> tuple[list[str], list[ClaimSupport]]:
-        errors = validate_generation(result, set(packed.source_map))
+        with tracing.span("validate"):
+            errors = validate_generation(result, set(packed.source_map))
         if errors or self.verifier is None:
             return errors, []
-        support = self.verifier.verify(verifiable_claims(result.draft), packed)
+        self._continue()
+        claims = verifiable_claims(result.draft)
+        with tracing.span("verify", claims=len(claims)):
+            support = self.verifier.verify(claims, packed)
         return support_errors(support, strict=self.strict), support
 
     def _drop_failing(self, result: GenerationResult, support: list[ClaimSupport]):
@@ -164,10 +189,12 @@ class AnswerService:
             sorted(failing),
         )
 
-    def answer(self, question: str, packed: PackedContext):
-        from app.rag.naive_rag import RagOutput
+    def _continue(self) -> None:
+        if self.is_abandoned is not None and self.is_abandoned():
+            raise AnswerAbandoned("answer_abandoned")
 
-        trace_id = uuid.uuid4().hex
+    def attempt(self, question: str, packed: PackedContext, trace_id: str) -> AnswerAttempt:
+        """Generate, check and repair. Raises `LLMUnavailable`/`VerifierUnavailable` when a model cannot be used."""
         repairs_left = self.max_repairs
         errors: list[str] | None = None
         support: list[ClaimSupport] = []
@@ -175,8 +202,10 @@ class AnswerService:
         generations = 0
         result: GenerationResult | None = None
         while True:
+            self._continue()
             generations += 1
-            result = structured_generation(self.llm, question, packed.items, errors)
+            with tracing.span("generate", attempt=generations, sources=len(packed.items)):
+                result = structured_generation(self.llm, question, packed.items, errors)
             errors, support = self._check(result, packed)
             if errors and support and repairs_left:
                 repaired = self._drop_failing(result, support)
@@ -187,7 +216,6 @@ class AnswerService:
             if not errors or not repairs_left:
                 break
             repairs_left -= 1
-        support_report = self._support_report(support)
         if errors:
             failing = [s for s in support if s.verdict != "supported"]
             if failing and all(s.reason_code in INFRASTRUCTURE_REASONS for s in failing):
@@ -197,22 +225,34 @@ class AnswerService:
                 )
             # Never show truncated, reasoning-only, uncited or unsupported text as an answer.
             logger.warning("Answer validation failed trace=%s attempts=%d errors=%s", trace_id, generations, errors)
+        return AnswerAttempt(
+            None if errors else result.draft, errors, support, dropped, generations, dict(result.usage)
+        )
+
+    def answer(self, question: str, packed: PackedContext):
+        from app.rag.naive_rag import RagOutput
+
+        trace_id = tracing.current_trace_id() or uuid.uuid4().hex
+        outcome = self.attempt(question, packed, trace_id)
+        support_report = self._support_report(outcome.support)
+        if outcome.errors:
             return RagOutput(
                 answer=self.guardrails.with_disclaimer(INSUFFICIENT_CONTEXT_MESSAGE),
                 results=[],
                 context=packed,
                 validation={
                     "status": "failed",
-                    "errors": errors,
-                    "attempts": generations,
+                    "errors": outcome.errors,
+                    "attempts": outcome.generations,
                     "trace_id": trace_id,
                     "support": support_report,
                 },
                 retrieved=list(packed.items),
             )
-        text, cited = render_answer(result.draft, packed)
+        with tracing.span("render"):
+            text, cited = render_answer(outcome.draft, packed)
         by_id = {str(index): item for index, item in enumerate(packed.items, start=1)}
-        repaired = generations > 1 or bool(dropped)
+        repaired = outcome.generations > 1 or bool(outcome.dropped)
         return RagOutput(
             answer=text,
             results=[by_id[source_id] for source_id in cited],
@@ -220,10 +260,10 @@ class AnswerService:
             validation={
                 "status": "repaired" if repaired else "valid",
                 "errors": [],
-                "attempts": generations,
+                "attempts": outcome.generations,
                 "trace_id": trace_id,
-                "uncited_sentences_dropped": int(result.usage.get("uncited_sentences_dropped", 0)),
-                "dropped_claims": dropped,
+                "uncited_sentences_dropped": int(outcome.usage.get("uncited_sentences_dropped", 0)),
+                "dropped_claims": outcome.dropped,
                 "support": support_report,
             },
             source_ids=[int(source_id) for source_id in cited],

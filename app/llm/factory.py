@@ -31,4 +31,18 @@ def create_llm(settings: Settings) -> LLMProvider:
             model_fingerprint=settings.llm_http_fingerprint,
             max_output_tokens=settings.llm_output_reserve,
         )
-    raise ValueError(f"LLM_PROVIDER='{settings.llm_provider}' không hợp lệ. " "Hỗ trợ: mock, ollama, http.")
+    if provider == "openai-compatible":
+        from app.llm.openai_compatible_llm import OpenAICompatibleLLM
+
+        # The constructor names the missing environment variable (LLM_API_BASE / LLM_API_KEY / LLM_API_MODEL).
+        return OpenAICompatibleLLM(
+            base_url=settings.llm_api_base,
+            api_key=settings.llm_api_key,
+            model=settings.llm_api_model,
+            timeout_seconds=settings.llm_api_timeout_seconds,
+            max_output_tokens=settings.llm_output_reserve,
+            response_format=settings.llm_api_response_format,
+        )
+    raise ValueError(
+        f"LLM_PROVIDER='{settings.llm_provider}' không hợp lệ. " "Hỗ trợ: mock, ollama, http, openai-compatible."
+    )

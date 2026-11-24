@@ -58,6 +58,31 @@ class Metrics:
         self.chat_outcomes = Counter(
             "medtutor_chat_outcomes", "Chat answers by outcome.", ["outcome"], registry=self.registry
         )
+        self.stage_duration = Histogram(
+            "medtutor_stage_duration_seconds",
+            "Time spent in one stage of answering (retrieval, reranking, generation, verification ...).",
+            ["stage"],
+            buckets=LATENCY_BUCKETS,
+            registry=self.registry,
+        )
+        self.llm_calls = Counter(
+            "medtutor_llm_calls", "Model calls by purpose and outcome.", ["purpose", "outcome"], registry=self.registry
+        )
+        self.llm_duration = Histogram(
+            "medtutor_llm_call_duration_seconds",
+            "Duration of one model call.",
+            ["purpose"],
+            buckets=LATENCY_BUCKETS,
+            registry=self.registry,
+        )
+        self.llm_tokens = Counter(
+            "medtutor_llm_tokens", "Tokens reported by the model.", ["purpose", "kind"], registry=self.registry
+        )
+        self.llm_cost = Counter(
+            "medtutor_llm_cost_usd",
+            "Estimated model cost from LLM_PRICE_INPUT_PER_MTOK / LLM_PRICE_OUTPUT_PER_MTOK (0 for a local model).",
+            registry=self.registry,
+        )
         self._state = _StateCollector()
         self.registry.register(self._state)
 
@@ -77,6 +102,24 @@ class Metrics:
 
     def chat_outcome(self, outcome: str) -> None:
         self.chat_outcomes.labels(outcome).inc()
+
+    def observe_trace(self, trace) -> None:
+        """Stage and model-call series from a finished trace; label values come from fixed sets only."""
+        from app.observability.tracing import LLM_OUTCOMES, LLM_PURPOSES, STAGES
+
+        for span in trace.spans:
+            self.stage_duration.labels(span.name if span.name in STAGES else "other").observe(span.seconds)
+        for call in trace.llm_calls:
+            purpose = call.purpose if call.purpose in LLM_PURPOSES else "other"
+            self.llm_calls.labels(purpose, call.outcome if call.outcome in LLM_OUTCOMES else "error").inc()
+            self.llm_duration.labels(purpose).observe(call.seconds)
+            if call.prompt_tokens:
+                self.llm_tokens.labels(purpose, "prompt").inc(call.prompt_tokens)
+            if call.completion_tokens:
+                self.llm_tokens.labels(purpose, "completion").inc(call.completion_tokens)
+        cost = trace.cost_usd()
+        if cost > 0:
+            self.llm_cost.inc(cost)
 
     def exposition(self) -> tuple[bytes, str]:
         return generate_latest(self.registry), CONTENT_TYPE_LATEST

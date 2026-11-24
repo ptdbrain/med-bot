@@ -1,0 +1,4 @@
+# Optional: send request traces and quality scores to Langfuse (never question, source or answer text).
+# Turned on by LANGFUSE_PUBLIC_KEY + LANGFUSE_SECRET_KEY.
+-r requirements-otel.txt
+langfuse>=5.2,<6

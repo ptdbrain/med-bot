@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from threading import Lock
 
+from app.retrieval import access_scope
 from app.retrieval.bm25_store import BM25Store
 from app.retrieval.metadata_store import IndexSnapshot, SQLiteMetadataStore
 from app.retrieval.vector_store import VectorStore
@@ -15,10 +16,19 @@ from app.schemas.document import SearchResult
 
 
 class ActiveVectorStore:
-    def __init__(self, store: VectorStore, metadata: SQLiteMetadataStore, generation: int | None = None) -> None:
+    def __init__(
+        self,
+        store: VectorStore,
+        metadata: SQLiteMetadataStore,
+        generation: int | None = None,
+        *,
+        require_scope: bool = False,
+    ) -> None:
         self.store = store
         self.metadata = metadata
         self.generation = generation
+        # With authentication on, a search without a request scope sees public documents only (fail closed).
+        self.require_scope = require_scope
         self._refreshed_epoch: int | None = None
 
     def __getattr__(self, name):
@@ -56,6 +66,11 @@ class ActiveVectorStore:
         active = snapshot.chunks
         if not active:
             return []
+        visible = access_scope.visible_revisions(self.metadata, required=self.require_scope)
+        if visible is not None:  # the access filter runs before top-k: the search widens past hidden chunks
+            active = {chunk_id: chunk for chunk_id, chunk in active.items() if chunk.metadata.doc_id in visible}
+            if not active:
+                return []
         limit = top_k
         previous_ids: set[str] = set()
         while True:
@@ -77,9 +92,10 @@ class ActiveVectorStore:
 class ActiveBM25Store(BM25Store):
     """BM25 over the pinned snapshot; the index is rebuilt only when the epoch changes."""
 
-    def __init__(self, metadata: SQLiteMetadataStore) -> None:
+    def __init__(self, metadata: SQLiteMetadataStore, *, require_scope: bool = False) -> None:
         super().__init__()
         self.metadata = metadata
+        self.require_scope = require_scope
         self._lock = Lock()
         self._indexes: dict[int, BM25Store] = {}
 
@@ -92,7 +108,18 @@ class ActiveBM25Store(BM25Store):
 
     def search(self, query: str, top_k: int = 5) -> list[SearchResult]:
         with self.metadata.reader() as snapshot:
-            return self._index_for(snapshot).search(query, top_k)
+            index = self._index_for(snapshot)
+            visible = access_scope.visible_revisions(self.metadata, required=self.require_scope)
+            if visible is None:
+                return index.search(query, top_k)
+            # Hidden documents are skipped before the cut; term statistics still cover the whole active corpus.
+            limit = max(top_k, 1)
+            while True:
+                found = index.search(query, limit)
+                kept = [result for result in found if result.chunk.metadata.doc_id in visible]
+                if len(kept) >= top_k or len(found) < limit:
+                    return kept[:top_k]
+                limit *= 2
 
     def _index_for(self, snapshot: IndexSnapshot) -> BM25Store:
         with self._lock:

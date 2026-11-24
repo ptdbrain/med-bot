@@ -11,6 +11,7 @@ from starlette.datastructures import UploadFile
 
 from app.ingestion.uploads import kind_for_extension
 from app.jobs.ingest_jobs import IngestJobStore, UploadTooLarge, enqueue_upload, remove_payload
+from app.retrieval.access_scope import normalize_groups
 from app.security.access import ADMIN, ADMIN_INGEST
 
 router = APIRouter(prefix="/ingest/jobs", tags=["ingest-jobs"])
@@ -58,6 +59,10 @@ async def create_job(request: Request) -> dict:
     kind = str(form.get("kind") or "document")
     allow_partial = str(form.get("allow_partial") or "false").strip().lower() in TRUE_VALUES
     try:
+        groups = normalize_groups(str(form.get("groups") or "").split(","))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
         job = await run_in_threadpool(
             enqueue_upload,
             store,
@@ -68,6 +73,7 @@ async def create_job(request: Request) -> dict:
             stream=upload.file,
             allow_partial=allow_partial,
             idempotency_key=key,
+            groups=groups or None,
         )
     except UploadTooLarge as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc

@@ -4,6 +4,7 @@ import math
 
 from app.llm.base import LLMProvider
 from app.llm.mock_llm import INSUFFICIENT_CONTEXT_MESSAGE
+from app.observability import tracing
 from app.rag.context_builder import GenerationContext
 from app.rag.naive_rag import RagOutput, generate_grounded
 from app.rag.rag_fusion import reciprocal_rank_fusion
@@ -77,14 +78,21 @@ class HybridRAG:
         dense_k = dense_k or self.dense_k
         sparse_k = sparse_k or self.sparse_k
         # A branch with weight 0 contributes nothing, so it is not searched at all.
-        dense = self.vector_store.search(query.dense_text, top_k=dense_k, min_score=0.0) if self.dense_weight else []
-        sparse = self.bm25_store.search(query.dense_text, top_k=sparse_k) if self.sparse_weight else []
-        return reciprocal_rank_fusion(
-            [dense, sparse],
-            k=self.rrf_k,
-            weights=[self.dense_weight, self.sparse_weight],
-            source_names=["dense", "sparse"],
-        )
+        dense: list[SearchResult] = []
+        sparse: list[SearchResult] = []
+        if self.dense_weight:
+            with tracing.span("retrieve.dense", k=dense_k):
+                dense = self.vector_store.search(query.dense_text, top_k=dense_k, min_score=0.0)
+        if self.sparse_weight:
+            with tracing.span("retrieve.sparse", k=sparse_k):
+                sparse = self.bm25_store.search(query.dense_text, top_k=sparse_k)
+        with tracing.span("retrieve.fuse", dense=len(dense), sparse=len(sparse)):
+            return reciprocal_rank_fusion(
+                [dense, sparse],
+                k=self.rrf_k,
+                weights=[self.dense_weight, self.sparse_weight],
+                source_names=["dense", "sparse"],
+            )
 
     def retrieve(self, question: str, top_k: int = 5) -> list[SearchResult]:
         return self.retrieve_candidates(question, **self.candidate_budget(top_k))[:top_k]

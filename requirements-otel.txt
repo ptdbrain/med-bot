@@ -1,0 +1,4 @@
+# Optional: export request traces (stage timings, model calls, tokens; never question or answer text) over OTLP/HTTP
+# to Phoenix, Langfuse, Jaeger or an OpenTelemetry collector. Turned on by OTEL_EXPORTER_OTLP_ENDPOINT.
+opentelemetry-sdk>=1.40.0
+opentelemetry-exporter-otlp-proto-http>=1.40.0

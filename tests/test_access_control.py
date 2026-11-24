@@ -235,10 +235,11 @@ def test_the_upload_idempotency_header_passes_the_preflight_and_other_methods_do
             "Access-Control-Request-Headers": "authorization,idempotency-key",
         },
     )
-    put = client.options("/documents/x", headers={"Origin": VERCEL_ORIGIN, "Access-Control-Request-Method": "PUT"})
+    # No route uses PATCH (PUT is used: the document groups).
+    patch = client.options("/documents/x", headers={"Origin": VERCEL_ORIGIN, "Access-Control-Request-Method": "PATCH"})
 
     assert upload.status_code == 200
-    assert put.status_code == 400
+    assert patch.status_code == 400
 
 
 def test_refusals_carry_the_cors_header_so_the_web_app_can_read_them_and_ask_for_a_key(tmp_path):

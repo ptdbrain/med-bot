@@ -47,6 +47,20 @@ async def lifespan(application: FastAPI):
         application.state.agent_service.close()
 
 
+def _register_trace_listeners(rag_service: RAGService, metrics: Metrics, settings: Settings) -> None:
+    """Every finished trace (chat, agent) feeds this app's metrics, one JSON log line and, when configured,
+    OpenTelemetry and Langfuse."""
+    from app.observability.langfuse_export import create_langfuse_listener
+    from app.observability.otel import create_otel_listener
+    from app.observability.tracing import log_trace
+
+    listeners = [metrics.observe_trace, log_trace]
+    for exporter in (create_otel_listener(settings), create_langfuse_listener(settings)):
+        if exporter is not None:
+            listeners.append(exporter)
+    rag_service.trace_listeners.extend(listeners)
+
+
 def create_app(settings: Settings | None = None, rag_service: RAGService | None = None) -> FastAPI:
     """`rag_service` lets tests inject a service built with fake providers (it must use the same settings)."""
     settings = settings or get_settings()
@@ -68,7 +82,7 @@ def create_app(settings: Settings | None = None, rag_service: RAGService | None 
             CORSMiddleware,
             allow_origins=list(settings.frontend_origins),
             allow_credentials=False,
-            allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
         )
     else:
@@ -88,6 +102,7 @@ def create_app(settings: Settings | None = None, rag_service: RAGService | None 
     application.state.api_keys = ApiKeyStore(settings.api_keys_file) if settings.api_keys_file else None
     application.state.limiter, application.state.failure_limiter = new_limiters()
     application.state.rag_service = rag_service or RAGService(settings)
+    _register_trace_listeners(application.state.rag_service, application.state.metrics, settings)
     application.state.ingest_jobs = IngestJobStore(settings.data_dir / "indexes" / "ingest_jobs.db")
     application.state.ingest_worker = IngestWorker(
         application.state.rag_service,

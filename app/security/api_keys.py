@@ -31,6 +31,17 @@ class ApiKeyError(ValueError):
 class Principal:
     key_id: str
     role: str
+    # Document groups this key may read besides public documents (an admin reads everything).
+    groups: frozenset[str] = frozenset()
+
+
+def _groups(values) -> list[str]:
+    from app.retrieval.access_scope import normalize_groups
+
+    try:
+        return normalize_groups(values or [])
+    except ValueError as exc:
+        raise ApiKeyError(str(exc)) from exc
 
 
 def generate_key() -> str:
@@ -80,7 +91,9 @@ class ApiKeyStore:
             return
         entries = self._read()
         self._by_hash = {
-            entry["sha256"]: Principal(entry["id"], entry["role"]) for entry in entries if not entry.get("disabled")
+            entry["sha256"]: Principal(entry["id"], entry["role"], frozenset(entry.get("groups") or ()))
+            for entry in entries
+            if not entry.get("disabled")
         }
         self._signature = signature
 
@@ -102,6 +115,7 @@ class ApiKeyStore:
             {
                 "id": entry["id"],
                 "role": entry["role"],
+                "groups": list(entry.get("groups") or []),
                 "disabled": bool(entry.get("disabled")),
                 "created_at": entry.get("created_at"),
             }
@@ -123,7 +137,8 @@ class ApiKeyStore:
             Path(temporary).unlink(missing_ok=True)
             raise
 
-    def create(self, key_id: str, role: str) -> str:
+    def create(self, key_id: str, role: str, groups=()) -> str:
+        names = _groups(groups)
         if role not in ROLES:
             raise ApiKeyError(f"role must be one of {', '.join(ROLES)}")
         if not _KEY_ID.match(key_id):
@@ -136,6 +151,7 @@ class ApiKeyStore:
             {
                 "id": key_id,
                 "role": role,
+                "groups": names,
                 "sha256": hash_key(key),
                 "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
                 "disabled": False,
@@ -143,6 +159,16 @@ class ApiKeyStore:
         )
         self._write(entries)
         return key
+
+    def set_groups(self, key_id: str, groups) -> list[str]:
+        names = _groups(groups)
+        entries = self._read()
+        matches = [entry for entry in entries if entry["id"] == key_id]
+        if not matches:
+            raise ApiKeyError(f"unknown key id '{key_id}'")
+        matches[0]["groups"] = names
+        self._write(entries)
+        return names
 
     def disable(self, key_id: str) -> None:
         entries = self._read()

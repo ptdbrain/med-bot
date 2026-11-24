@@ -112,7 +112,7 @@ class IngestJobStore:
     _COLUMNS = (
         "job_id, kind, filename, payload_path, sha256, size, status, allow_partial, attempts, cancel_requested, "
         "progress_json, warnings_json, error_json, report_json, doc_id, idempotency_key, lease_owner, "
-        "lease_expires, created_at, updated_at, finished_at"
+        "lease_expires, created_at, updated_at, finished_at, groups_json"
     )
 
     def __init__(self, db_path: Path, *, clock=time.time) -> None:
@@ -147,6 +147,9 @@ class IngestJobStore:
                 )
                 """)
             connection.execute("CREATE INDEX IF NOT EXISTS ingest_jobs_by_status ON ingest_jobs(status, created_at)")
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(ingest_jobs)")}
+            if "groups_json" not in columns:  # added with document groups; older queues get the column in place
+                connection.execute("ALTER TABLE ingest_jobs ADD COLUMN groups_json TEXT")
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS ingest_workers (worker_id TEXT PRIMARY KEY, pid INTEGER, heartbeat_at REAL)"
             )
@@ -194,6 +197,7 @@ class IngestJobStore:
             "created_at": _iso(raw["created_at"]),
             "updated_at": _iso(raw["updated_at"]),
             "finished_at": _iso(raw["finished_at"]),
+            "groups": json.loads(raw["groups_json"]) if raw["groups_json"] else [],
         }
 
     @staticmethod
@@ -215,17 +219,31 @@ class IngestJobStore:
         allow_partial: bool = False,
         idempotency_key: str | None = None,
         job_id: str | None = None,
+        groups: list[str] | None = None,
     ) -> dict:
         job_id = job_id or uuid.uuid4().hex
         now = self.clock()
+        groups_json = json.dumps(groups) if groups else None
         with self._transaction() as connection:
             connection.execute(
                 """
                 INSERT INTO ingest_jobs(job_id, kind, filename, payload_path, sha256, size, status, allow_partial,
-                    idempotency_key, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
+                    idempotency_key, created_at, updated_at, groups_json)
+                VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)
                 """,
-                (job_id, kind, filename, payload_path, sha256, size, int(allow_partial), idempotency_key, now, now),
+                (
+                    job_id,
+                    kind,
+                    filename,
+                    payload_path,
+                    sha256,
+                    size,
+                    int(allow_partial),
+                    idempotency_key,
+                    now,
+                    now,
+                    groups_json,
+                ),
             )
             return self._row(connection, job_id)
 
@@ -419,6 +437,7 @@ def enqueue_upload(
     stream: IO[bytes],
     allow_partial: bool = False,
     idempotency_key: str | None = None,
+    groups: list[str] | None = None,
 ) -> dict:
     """Validate type and magic bytes, stage the upload with a size limit, then queue the job."""
     name = Path(filename or "").name
@@ -450,6 +469,7 @@ def enqueue_upload(
                 sha256=digest.hexdigest(),
                 size=size,
                 allow_partial=allow_partial,
+                groups=groups,
                 idempotency_key=idempotency_key,
                 job_id=job_id,
             )
@@ -590,6 +610,8 @@ class IngestWorker:
             stage = "chunking"
             self.store.transition(job_id, "chunking", worker_id=worker, warnings=job["warnings"] + issues)
             prepared = self.service.pipeline.prepare_document(document, content)
+            if job.get("groups"):  # restricted before it is published, so it is never public, even briefly
+                self.service.metadata_store.set_document_groups(prepared.document.metadata["source_key"], job["groups"])
             self.store.progress(job_id, worker, chunks=len(prepared.chunks))
             self._checkpoint(job_id)
 

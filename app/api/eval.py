@@ -5,6 +5,7 @@ import re
 
 from fastapi import APIRouter, HTTPException, Request
 
+from app.api.scope import request_scope, scoped_call
 from app.evaluation.answer_eval import evaluate_answers_with_details
 from app.evaluation.retrieval_eval import evaluate_retrieval_with_details
 from app.evaluation.safety_eval import evaluate_safety_with_details
@@ -26,7 +27,7 @@ def run_eval(payload: EvalRequest, request: Request) -> EvalResponse:
         (evaluate_answers_with_details, (service, payload.dataset_path)),
         (evaluate_safety_with_details, (service, payload.dataset_path)),
     ):
-        evaluator_metrics, evaluator_details = evaluator(*args)
+        evaluator_metrics, evaluator_details = scoped_call(request_scope(request), evaluator, *args)
         metrics.extend(evaluator_metrics)
         details.extend(evaluator_details)
     return EvalResponse(metrics=metrics, details=details)

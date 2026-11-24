@@ -9,6 +9,7 @@ failures (after the transport's bounded retries) raise `LLMUnavailable` so /chat
 from __future__ import annotations
 
 import json
+import time
 
 from app.llm.base import LLMProvider, LLMUnavailable
 from app.llm.ollama_llm import (
@@ -22,6 +23,7 @@ from app.llm.ollama_llm import (
     build_user_prompt,
     repair_note,
 )
+from app.observability import tracing
 from app.providers.http_transport import HttpTransport, ProviderError, ProviderTimeout, require_fingerprint
 from app.schemas.answer import GenerationResult
 from app.schemas.document import SearchResult
@@ -37,7 +39,35 @@ class HttpLLM(LLMProvider):
         self.model = model_fingerprint
         self.max_output_tokens = max_output_tokens
 
-    def _post(self, messages: list[dict], schema: dict | None, *, max_output_tokens: int, read_timeout=None) -> dict:
+    def _post(
+        self,
+        messages: list[dict],
+        schema: dict | None,
+        *,
+        max_output_tokens: int,
+        read_timeout=None,
+        purpose: str = "generate",
+    ) -> dict:
+        started = time.perf_counter()
+        try:
+            body = self._send(messages, schema, max_output_tokens=max_output_tokens, read_timeout=read_timeout)
+        except ProviderTimeout:
+            tracing.record_llm(purpose, model=self.model, seconds=time.perf_counter() - started, outcome="timeout")
+            raise
+        except ProviderError:
+            tracing.record_llm(purpose, model=self.model, seconds=time.perf_counter() - started, outcome="error")
+            raise
+        usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+        tracing.record_llm(
+            purpose,
+            model=self.model,
+            seconds=time.perf_counter() - started,
+            prompt_tokens=usage.get("prompt_tokens"),
+            completion_tokens=usage.get("completion_tokens"),
+        )
+        return body
+
+    def _send(self, messages: list[dict], schema: dict | None, *, max_output_tokens: int, read_timeout=None) -> dict:
         payload = {
             "messages": messages,
             "schema": schema,
@@ -54,7 +84,7 @@ class HttpLLM(LLMProvider):
             {"role": "user", "content": build_user_prompt(question, contexts)},
         ]
         try:
-            body = self._post(messages, None, max_output_tokens=self.max_output_tokens)
+            body = self._post(messages, None, max_output_tokens=self.max_output_tokens, purpose="generate_text")
         except ProviderError as exc:
             raise LLMUnavailable(f"Hosted generator '{self.model}' failed: {exc}") from exc
         return str(body.get("content") or "").strip()
@@ -83,7 +113,7 @@ class HttpLLM(LLMProvider):
             {"role": "user", "content": f"Nguồn:\n{sources}\n\nNhận định: {claim}"},
         ]
         try:
-            body = self._post(messages, JUDGE_SCHEMA, max_output_tokens=256, read_timeout=timeout)
+            body = self._post(messages, JUDGE_SCHEMA, max_output_tokens=256, read_timeout=timeout, purpose="judge")
         except ProviderTimeout as exc:
             raise TimeoutError(str(exc)) from exc
         except ProviderError as exc:

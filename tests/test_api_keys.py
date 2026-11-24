@@ -70,5 +70,7 @@ def test_list_never_exposes_hashes(tmp_path):
 
     rows = store.list()
 
-    assert rows == [{"id": "alice", "role": "user", "disabled": False, "created_at": rows[0]["created_at"]}]
+    assert rows == [
+        {"id": "alice", "role": "user", "groups": [], "disabled": False, "created_at": rows[0]["created_at"]}
+    ]
     assert "sha256" not in json.dumps(rows)

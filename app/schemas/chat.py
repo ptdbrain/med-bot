@@ -35,3 +35,5 @@ class ChatResponse(BaseModel):
     context: dict | None = None
     # Answer gate result: {status: valid|repaired|failed, errors, attempts, trace_id}.
     validation: dict | None = None
+    # Stage timings, model calls, tokens and estimated cost; never the question or the answer text.
+    trace: dict | None = None

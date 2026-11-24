@@ -426,6 +426,42 @@ def _check_gateway(settings: Settings, probe_models: bool) -> list[RuntimeCheck]
     return [RuntimeCheck("gateway", "ok", f"Gateway responded; stages {', '.join(stages)}.")]
 
 
+def _check_llm_api(settings: Settings) -> RuntimeCheck:
+    """Configuration only: nothing is sent to the provider, and the key never appears in the message."""
+    required = {
+        "LLM_API_BASE": settings.llm_api_base,
+        "LLM_API_KEY": settings.llm_api_key,
+        "LLM_API_MODEL": settings.llm_api_model,
+    }
+    missing = [name for name, value in required.items() if not str(value or "").strip()]
+    if missing:
+        return RuntimeCheck("llm_api", "error", f"The hosted generator needs: {', '.join(missing)}.")
+    return RuntimeCheck(
+        "llm_api",
+        "not_checked",
+        f"Questions and retrieved passages are sent to '{settings.llm_api_model}' at the configured API; "
+        "the connection itself is not probed.",
+    )
+
+
+def _check_optional_packages(settings: Settings) -> list[RuntimeCheck]:
+    """Features switched on by a setting whose package is optional. Nothing is sent anywhere."""
+    checks = []
+    if settings.agent_engine == "langgraph":
+        found = importlib.util.find_spec("langgraph") is not None
+        message = "The agent runs as a LangGraph graph." if found else "Install requirements-langgraph.txt."
+        checks.append(RuntimeCheck("agent_engine", "ok" if found else "missing", message))
+    if settings.langfuse_public_key:
+        found = importlib.util.find_spec("langfuse") is not None
+        message = (
+            f"Traces and scores (no text) go to {settings.langfuse_base_url}; the connection is not probed."
+            if found
+            else "LANGFUSE_* keys are set but requirements-langfuse.txt is not installed."
+        )
+        checks.append(RuntimeCheck("langfuse", "not_checked" if found else "missing", message))
+    return checks
+
+
 def check_runtime(settings: Settings, *, probe_models: bool = False, include_index: bool = False) -> list[RuntimeCheck]:
     """`include_index` also reads (read-only) the index metadata named by the settings."""
     checks: list[RuntimeCheck] = []
@@ -436,11 +472,14 @@ def check_runtime(settings: Settings, *, probe_models: bool = False, include_ind
             checks.append(RuntimeCheck("ollama", "error", "Ollama returned an invalid response payload."))
     elif settings.llm_provider.strip().lower() == "http":
         pass  # covered by the gateway check below
+    elif settings.llm_provider.strip().lower() == "openai-compatible":
+        checks.append(_check_llm_api(settings))
     elif settings.llm_provider.strip().lower() == "mock":
         checks.append(RuntimeCheck("ollama", "not_checked", "Mock LLM configured; this is not real generation."))
     else:
         checks.append(RuntimeCheck("ollama", "error", f"Unsupported local LLM provider '{settings.llm_provider}'."))
 
+    checks.extend(_check_optional_packages(settings))
     checks.extend(_check_gateway(settings, probe_models))
     checks.append(_check_embedding(settings, probe_models))
     checks.append(_check_chunk_tokenizer(settings))

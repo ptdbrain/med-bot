@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 
+from app.api.scope import request_scope, scoped_call
 from app.security.access import ADMIN_INGEST, USER_CHAT
 
 router = APIRouter(prefix="/voice", tags=["voice"])
@@ -39,6 +40,8 @@ async def voice_chat(
     content = await file.read()
     try:
         transcription, result = await run_in_threadpool(
+            scoped_call,
+            request_scope(request),
             request.app.state.rag_service.voice_chat,
             file.filename or "audio.wav",
             content,
