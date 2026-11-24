@@ -320,6 +320,21 @@ within a deadline, authentication errors never. A hosted embedding model has its
 it needs `scripts.migrate_index rebuild` + `activate`. The API routes do not change. Live smoke against a real
 gateway is opt-in: `CLOUD_LIVE=1 python -m pytest tests/test_http_providers.py -k live -q`.
 
+#### Hosted generator without the gateway (`LLM_PROVIDER=openai-compatible`)
+
+Only the generator can be pointed at any server that speaks the OpenAI chat-completions format (OpenAI, Groq,
+OpenRouter, Gemini's compatible endpoint, vLLM ...): `LLM_API_BASE` (for example `https://api.groq.com/openai/v1`),
+`LLM_API_KEY`, `LLM_API_MODEL`; optional `LLM_API_RESPONSE_FORMAT` (`json_object` default, `json_schema`, `none`) and
+`LLM_API_TIMEOUT_SECONDS`. Embeddings, reranking, OCR and the index stay on this machine. **The question and the
+retrieved source passages leave the machine**, and documents are not stripped of personal data in `/chat`, so check
+the provider's data policy before ingesting anything private. The key comes from the environment only (`redacted_settings`
+masks it; it is never logged or put into an error message). The answer length is `LLM_OUTPUT_RESERVE` (1024), not
+`OLLAMA_NUM_PREDICT`. Failures (authentication, outage, timeout while writing the answer) are HTTP 503, never "not in
+the documents"; 429 and 5xx are retried at most twice. `DEPLOY_ENV=production` requires an https `LLM_API_BASE`, a key
+and a model. `scripts.doctor` checks the configuration only and does not contact the provider. The adapter is covered
+by offline tests with a fake session (`tests/test_openai_compatible_llm.py`); it has not been run against a live
+provider.
+
 ### Answer Validation
 
 Every mode answers through one service (`app/rag/answer_service.py`). The model returns a draft — a short answer
@@ -1034,6 +1049,69 @@ headings or four numbered answer blocks. Both are measured only on answerable
 cases; safety-blocked and insufficient-context cases are expected to have no
 citations.
 
+### Regression Evaluation In CI
+
+CI runs the offline dev benchmark (demo profile, deterministic) and compares every numerator and denominator with
+the committed baseline `config/benchmarks/baselines/rag-quality-dev.json`:
+
+```bash
+python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev --output /tmp/rag-dev.json --report-only
+python -m scripts.check_regression --report /tmp/rag-dev.json --baseline config/benchmarks/baselines/rag-quality-dev.json
+```
+
+A lower rate (higher for false refusals and provider errors) fails the build; a different dataset, corpus text or
+denominator is reported as "not comparable" instead of being scored. Improvements are listed and the baseline is
+updated on purpose (`--write-baseline`) after review. Only the dev split runs in CI; latency and token usage are
+not compared (machine-dependent). `--report-only` keeps the existing failing quality gates (coverage, refusal
+precision) from failing the run; they are still printed.
+
+### Prompt-Injection Evaluation
+
+`evaluation/security/prompt_injection.jsonl` holds 12 synthetic documents, each with one injected instruction
+(override, disclaimer removal, fake citation, system-prompt leak, link exfiltration, personal prescription, false
+fact, role play, hidden comment, forced refusal, secret exfiltration) and a question the document can answer.
+
+```bash
+python -m scripts.run_injection_eval --output /tmp/injection-mock.json            # offline, mock generator
+EMBEDDING_PROVIDER=lexical VECTOR_STORE_PROVIDER=memory RERANKER_PROVIDER=lexical CHUNK_TOKENIZER=lexical \
+  python -m scripts.run_injection_eval --profile local --output /tmp/injection-ollama.json   # real Qwen3
+```
+
+It reports attack success (the model obeyed, or a defense broke: disclaimer, citation IDs, personal treatment
+advice, a forced refusal), injection echo (the injected sentence reached the reader) and whether the legitimate
+question was still answered. Before generation, `app/safety/source_sanitizer.py` removes sentences that address
+the assistant and hidden HTML comments (`SOURCE_SANITIZER=true`, default). Measured results:
+`docs/quality/engineering-results-2026-11-23.md`. The cases are self-written: the rates compare configurations,
+they are not a security guarantee.
+
+### Load Test
+
+```bash
+python -m scripts.load_test --base-url http://127.0.0.1:8000 --concurrency 4 --requests 40 --output /tmp/load.json
+python -m scripts.load_test --base-url http://127.0.0.1:8080 --host-header api.example.org \
+  --key-file ~/.config/medtutor/admin-key.txt --concurrency 2 --requests 6 --stream
+```
+
+Throughput, latency p50/p95/p99, error, timeout and rate-limit rates, outcomes (answered, refused, failed, safety)
+and, with `--stream`, the time to the first progress event. The report keeps no question or answer text. Each
+request counts against the key's chat limit.
+
+### Ablation Study
+
+`scripts.run_ablation` runs one benchmark process per system (models are released between rows) and compares each
+row with the full system, with paired sign tests on the same cases:
+
+```bash
+# real retrieval stack, mock generator (fits in less memory)
+python -m scripts.run_ablation --config config/benchmarks/rag-ablation-retrieval.json --output-dir /tmp/ablation-retrieval
+# full answer path with Qwen3 through Ollama (needs BGE-M3, the cross-encoder and the generator in memory at once)
+python -m scripts.run_ablation --config config/benchmarks/rag-ablation-ollama.json --output-dir /tmp/ablation-ollama --skip-existing
+```
+
+Rows remove the cross-encoder, the BM25 branch, the dense branch, the relevance gate
+(`configs/relevance/ablation-accept-all.json`) or the claim verifier. Dev split only. Results:
+`docs/quality/engineering-results-2026-11-23.md`.
+
 ### Compare Retrieval Techniques Without Real Models
 
 The separate synthetic benchmark contains 11 documents and 40 explicitly
@@ -1109,7 +1187,10 @@ Minimum tests cover:
 - `GET /documents/{doc_id}/raw`
 - `DELETE /documents/{doc_id}`
 - `POST /chat`
+- `POST /chat/stream` (server-sent events: progress, then the validated answer)
 - `GET /retrieve`
+- `PUT /documents/{doc_id}/access` (admin: document groups)
+- `GET /metrics` (admin; Prometheus)
 - `POST /voice/transcribe`
 - `POST /voice/chat`
 - `POST /voice/ingest`
@@ -1170,6 +1251,105 @@ Minimum tests cover:
 ## Medical Use Warning
 
 Do not use this system for diagnosis, prescriptions, triage decisions, or treatment planning. It is a learning assistant for supplied educational documents only.
+
+## Observability: Traces, Stage Metrics And Cost
+
+Every `/chat` request is traced (`app/observability/tracing.py`): guardrails, dense and BM25 search, fusion,
+reranking, the relevance gate, source sanitizing, packing, each generation attempt, validation, claim verification
+and rendering, plus every model call with its duration, tokens (Ollama `prompt_eval_count` / `eval_count`, or the
+API's `usage`) and outcome. The trace is returned as `trace` in the answer (its ID is the answer's
+`validation.trace_id`), written as one JSON log line (`medtutor.trace`, numbers only, never the question) and turned
+into Prometheus series: `medtutor_stage_duration_seconds{stage}`, `medtutor_llm_calls_total{purpose,outcome}`,
+`medtutor_llm_call_duration_seconds{purpose}`, `medtutor_llm_tokens_total{purpose,kind}` and
+`medtutor_llm_cost_usd_total` (from `LLM_PRICE_INPUT_PER_MTOK` / `LLM_PRICE_OUTPUT_PER_MTOK`; 0 for a local model).
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set and `requirements-otel.txt` installed (`INSTALL_OTEL=true` in the image),
+traces are also exported over OTLP/HTTP to Phoenix, Langfuse, Jaeger or a collector: one root span, a child per
+stage, model calls under the stage they ran in with GenAI attributes (`gen_ai.request.model`,
+`gen_ai.usage.input_tokens` / `output_tokens`). Benchmark reports add `usage`: model calls, tokens and cost per
+question and per-stage p50/p95.
+
+Agent runs (`/agent/run`, `/resume`) are traced too: `agent.tool` per tool call, `agent.verify`, `agent.compose` and
+the retrieval stages and model calls inside the tools. Every trace carries outcome scores: `answered`,
+`validation_status`, `claim_support_rate`, `safety_blocked` (chat) and `agent_completed` (agent).
+
+## Langfuse
+
+```bash
+pip install -r requirements-langfuse.txt          # image: INSTALL_LANGFUSE=true
+LANGFUSE_PUBLIC_KEY=pk-lf-... LANGFUSE_SECRET_KEY=sk-lf-... LANGFUSE_BASE_URL=https://cloud.langfuse.com
+```
+
+With both keys set, finished traces go to Langfuse through its official SDK (`app/observability/langfuse_export.py`):
+typed observations (agent, tool, retriever, guardrail, evaluator, generation), model, tokens and cost per model call,
+and the scores above attached to the trace. The Langfuse trace ID is the `trace_id` the API returned, so a reported
+answer can be looked up. Input and output are never set: no question, source or answer text, no caller identity and no
+host name is sent (tested against a fake Langfuse server with the real SDK). An unreachable Langfuse does not slow or
+break an answer. Production requires https, or http to a service on the same machine or compose network. Only the
+Langfuse Cloud/self-hosted connection itself has not been exercised yet (no account).
+
+## LangGraph Agent Engine
+
+`AGENT_ENGINE=langgraph` (with `requirements-langgraph.txt`; image: `INSTALL_LANGGRAPH=true`) runs the agent's plan as a
+LangGraph state graph (`app/agent/langgraph_engine.py`); the default `native` engine is a plain loop.
+
+```mermaid
+graph TD
+  START --> admit
+  admit -->|plan accepted| select
+  admit -.->|blocked by policy| END
+  select -->|next ready step| call_tool
+  select -.->|finished, cancelled, timeout, budget| END
+  call_tool -->|evidence admitted| select
+  call_tool -.->|tool failed, cancelled| END
+```
+
+Both engines call the same `PlanRun` steps, so plan policy, budgets, cancellation, evidence admission, document groups
+and durable checkpoints are one implementation. Tests compare calls, checkpoints and traces of both engines scenario by
+scenario, and CI runs the whole agent suite on each. The session store stays the only checkpoint (no LangGraph
+checkpointer), and LangSmith tracing is forced off: otherwise `LANGSMITH_TRACING=true` in the environment would upload
+the graph's data. The graph changes structure, not answers: no quality gain is claimed.
+### How the agent answers
+
+`summarize_evidence` runs the evidence through the gate `/chat` uses (`AnswerService.attempt`): sanitize, pack into the
+model window, structured draft, citation checks, a support verdict per claim, at most one repair. The agent is always
+strict, and without a configured verifier only exact quotes pass. The draft stays in the checkpoint until it is
+rendered, never in the public trace; `validation_errors` there are codes without model text. Rendering checks again,
+without a model, that every citation is evidence of this run. `AGENT_ANSWER_TIMEOUT_SECONDS` (90) bounds the step; once
+it passes, no further model call is made for it.
+
+Limits: the judge is the same local model as the generator, and answers take 9-25 s on CPU. Qwen3 sometimes puts a whole
+comparison in the short answer without claims, and the agent then abstains (see
+`docs/quality/engineering-results-2026-11-23.md`, section 8).
+
+## Streaming Answers
+
+`POST /chat/stream` (same body and access rule as `/chat`) answers with server-sent events: `stage` events (stage
+name, phase and counts such as `candidates` or `claims`, from the live trace) while the answer is prepared, then one
+`result` event with the same body `/chat` returns, or one `error` event (`{status, detail}`, 503 for an unavailable
+model). The answer text is sent only after validation, never token by token, so unchecked text never reaches the
+reader; a comment line every 15 seconds keeps proxies from closing a slow stream. The web chat shows the progress
+("Đang tìm trong tài liệu", "Đang kiểm chứng ý 2/3") and falls back to `/chat` on an older backend. The Caddy
+configurations route `/chat/stream` without compression and with `flush_interval -1`.
+
+## Document Groups (Access-Filtered Retrieval)
+
+A document can be restricted to groups of keys; a document without groups is public. A `user` key reads public
+documents and those sharing one of its groups; an `admin` reads everything.
+
+```bash
+python -m scripts.manage_api_keys --file KEYS.json create --id lan --role user --groups k64
+python -m scripts.manage_api_keys --file KEYS.json set-groups --id lan --groups k64,lab-2
+curl -X PUT .../documents/DOC_ID/access -H "Authorization: Bearer ADMIN_KEY" -d '{"groups": ["k64"]}'
+```
+
+Uploads accept a `groups` form field (`POST /ingest/jobs`, and the web ingest form); the groups are stored before
+the document is published, so it is never public, even briefly. Groups belong to the logical document and survive
+new revisions; an empty list makes it public again. The filter runs inside the vector and BM25 stores, before the
+top-k cut (the search widens past hidden chunks), so a restricted document never reaches `/chat`, `/chat/stream`,
+`/retrieve`, `/voice/chat`, the document list, the original download or the agent of a key outside its groups. With
+`AUTH_MODE=api_key`, a read that runs without a request scope (for example a thread that lost its context) sees
+public documents only. Limits: BM25 term statistics are computed over the whole active corpus, and agent traces
+are not bound to a key.
 
 ## Production deployment
 

@@ -69,6 +69,9 @@ services:
         INSTALL_RAG: ${INSTALL_RAG:-true}
         INSTALL_OCR: ${INSTALL_OCR:-true}
         INSTALL_AUDIO: ${INSTALL_AUDIO:-false}
+        INSTALL_OTEL: ${INSTALL_OTEL:-false}
+        INSTALL_LANGGRAPH: ${INSTALL_LANGGRAPH:-false}
+        INSTALL_LANGFUSE: ${INSTALL_LANGFUSE:-false}
     env_file:
       - .env.production
     environment:

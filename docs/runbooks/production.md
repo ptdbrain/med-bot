@@ -68,6 +68,10 @@ $COMPOSE exec backend python -m scripts.manage_api_keys --file /app/secrets/api_
 $COMPOSE exec backend python -m scripts.manage_api_keys --file /app/secrets/api_keys.json disable --id lan
 ```
 
+**Document groups.** A key reads public documents plus those of its groups (an admin reads everything):
+`create --id lan --role user --groups k64`, later `set-groups --id lan --groups k64,lab-2` (`--groups ''` = public
+only). The change applies on the next request.
+
 A disabled key stops working on the next request, with no restart. Issue one key per person so a revoked key
 costs one person, not the group. The log names the key ID, never the key. Each client address may present 10 wrong
 keys per minute (`AUTH_FAILURES_PER_MINUTE`); after that every request from it, even with a valid key, gets 429 and
@@ -80,6 +84,11 @@ Open the site, enter the admin key, use the Ingest page, or from a shell:
 ```bash
 $COMPOSE exec backend python -m scripts.ingest_directory /app/data/incoming --wait --json
 ```
+
+To restrict a document, fill "Nhóm được xem" on the Ingest page (form field `groups` of `POST /ingest/jobs`): the
+groups are stored before it is published. Change them later on the Documents page (admin) or with
+`PUT /documents/{doc_id}/access` `{"groups": [...]}`; an empty list makes it public. Groups stay with the document
+across new revisions.
 
 Scanned PDFs need `OCR_PROVIDER=tesseract` (installed in the image); without it they end as `needs_review`. Check
 the index afterwards: `$COMPOSE exec backend python -m scripts.check_index --read-only --json`.
@@ -95,6 +104,23 @@ the index afterwards: `$COMPOSE exec backend python -m scripts.check_index --rea
   from another container on the `stack` network. Useful series: `medtutor_http_requests_total{status="5xx"}`,
   `medtutor_http_request_duration_seconds` (chat p95), `medtutor_chat_outcomes_total{outcome="failed|unavailable"}`,
   `medtutor_rate_limited_total`, `medtutor_auth_failures_total`, `medtutor_ingest_jobs{state="failed"}`.
+- Where the time goes: `medtutor_stage_duration_seconds{stage}` (retrieve.dense, rerank, generate, verify ...),
+  `medtutor_llm_calls_total{purpose,outcome}` (generate, judge; ok, error, timeout), `medtutor_llm_tokens_total`,
+  `medtutor_llm_cost_usd_total` (set `LLM_PRICE_INPUT_PER_MTOK` / `LLM_PRICE_OUTPUT_PER_MTOK` for a hosted model).
+  Each chat request also logs one `medtutor.trace` line (stage milliseconds, model calls, tokens; never the
+  question), and its `trace_id` is the answer's `validation.trace_id`.
+- Traces in a UI: build with `INSTALL_OTEL=true`, set `OTEL_EXPORTER_OTLP_ENDPOINT` (for example a Phoenix or Jaeger
+  container on the `stack` network, `http://phoenix:6006`) and restart the backend. Export failures are logged and
+  never affect answers.
+- `exec` refused with "write to /proc/self/oom_score_adj" (podman 6.2.0 / crun 1.31, rootless, containers created through
+  the API): health checks and `exec` backups fail although the service answers. Set `oom_score_adj: 200` (the user
+  session's value) per service in a local override and recreate; build with `podman build` if BuildKit is affected.
+- Langfuse: build with `INSTALL_LANGFUSE=true`, put `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
+  `LANGFUSE_BASE_URL` in `.env.production` and recreate the backend (the container needs outbound https and DNS).
+  Timings, tokens, cost and scores are sent; never text. LangGraph: `INSTALL_LANGGRAPH=true` and
+  `AGENT_ENGINE=langgraph`; the service refuses to start if the package is missing.
+- Load: `python -m scripts.load_test --base-url http://127.0.0.1:8080 --host-header <public name> --key-file <file>
+  --concurrency 2 --requests 6 --stream` (each request counts against the key's chat limit).
 
 ## 7. Backups
 
@@ -217,7 +243,10 @@ Tailscale; it needs no open port. Files: `deploy/docker-compose.funnel.yml`, `de
 4. **Visitor address.** Checked from the internet: Funnel sets `X-Forwarded-For` to the visitor's address and replaces
    any value the visitor sent; `Caddyfile.funnel` trusts it (only local processes can reach the loopback port) and strips
    the `Tailscale-User-*` identity headers. A forged `Tailscale-User-Login` from outside never arrives.
-5. **Testing from the host or from a device on your tailnet.** Those devices resolve the machine name to its private
+5. **After editing `deploy/Caddyfile.funnel`** (for example the `/chat/stream` route that disables compression and
+   buffering), copy it to wherever the running Caddy reads it from (a labelled directory on SELinux hosts whose repo
+   lives on a filesystem without labels) and recreate Caddy.
+6. **Testing from the host or from a device on your tailnet.** Those devices resolve the machine name to its private
    tailnet address, so Chrome treats the API as a local-network address and blocks the call from the Vercel page
    ("Permission was denied for this request to access the `local` address space"). Outside visitors resolve the public
    address and are not affected. Test from a device that is not on the tailnet (a phone on mobile data), or allow the

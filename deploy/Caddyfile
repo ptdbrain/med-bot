@@ -10,8 +10,6 @@
 }
 
 {$SITE_ADDRESS:localhost} {
-	encode zstd gzip
-
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options nosniff
@@ -30,7 +28,20 @@
 		respond 404
 	}
 
+	# Server-sent events (POST /chat/stream): no compression and no buffering, so progress reaches the browser
+	# as it happens. Only stage names and counts stream; the answer is sent once, after validation.
+	handle /api/chat/stream {
+		uri strip_prefix /api
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy backend:8000 {
+			flush_interval -1
+		}
+	}
+
 	handle_path /api/* {
+		encode zstd gzip
 		request_body {
 			max_size 20MB
 		}
@@ -43,6 +54,7 @@
 	}
 
 	handle {
+		encode zstd gzip
 		reverse_proxy web:3000
 	}
 }

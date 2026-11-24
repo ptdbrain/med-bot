@@ -13,11 +13,18 @@ WORKDIR /app
 ARG INSTALL_RAG=true
 ARG INSTALL_OCR=true
 ARG INSTALL_AUDIO=false
+# OpenTelemetry export of request traces (OTEL_EXPORTER_OTLP_ENDPOINT); off by default.
+ARG INSTALL_OTEL=false
+ARG INSTALL_LANGGRAPH=false
+ARG INSTALL_LANGFUSE=false
 
-COPY requirements-backend.txt requirements-rag.txt requirements-ocr.txt requirements-audio.txt ./
+COPY requirements-backend.txt requirements-rag.txt requirements-ocr.txt requirements-audio.txt requirements-otel.txt requirements-langgraph.txt requirements-langfuse.txt ./
 RUN pip install -r requirements-backend.txt
 RUN if [ "$INSTALL_RAG" = "true" ]; then pip install -r requirements-rag.txt; fi
 RUN if [ "$INSTALL_AUDIO" = "true" ]; then pip install -r requirements-audio.txt; fi
+RUN if [ "$INSTALL_OTEL" = "true" ]; then pip install -r requirements-otel.txt; fi
+RUN if [ "$INSTALL_LANGGRAPH" = "true" ]; then pip install -r requirements-langgraph.txt; fi
+RUN if [ "$INSTALL_LANGFUSE" = "true" ]; then pip install -r requirements-langfuse.txt; fi
 RUN if [ "$INSTALL_OCR" = "true" ]; then \
       apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-vie tesseract-ocr-eng \
       && rm -rf /var/lib/apt/lists/* && pip install -r requirements-ocr.txt; fi

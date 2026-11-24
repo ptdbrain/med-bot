@@ -16,6 +16,8 @@ pip install -r requirements-rag.txt        # optional: CPU torch + sentence-tran
 pip install -r requirements-audio.txt      # optional: faster-whisper
 pip install -r requirements-nlp.txt        # optional: sklearn stack for app/nlp_lab
 pip install -r requirements-tokenization.txt  # optional: tiktoken
+pip install -r requirements-langgraph.txt     # optional: AGENT_ENGINE=langgraph
+pip install -r requirements-langfuse.txt      # optional: Langfuse export (includes requirements-otel.txt)
 pip install -r requirements-ocr.txt       # optional: pytesseract + Pillow (also needs the tesseract binary + vie data)
 
 # Backend
@@ -26,6 +28,7 @@ python -m scripts.ingest_sample_data                 # index data/sample/*
 python -m pytest tests -q
 python -m pytest tests/test_api.py -q
 python -m pytest tests/test_api.py::test_chat_api_returns_answer_and_sources_after_ingest -q
+TEST_AGENT_ENGINE=langgraph python -m pytest tests -q -k "agent or document_access"   # agent suite on the other engine
 python -m pytest tests/nlp -q                         # needs requirements-nlp.txt
 ruff check app scripts tests && black --check app scripts tests
 
@@ -44,11 +47,16 @@ python -m scripts.validate_eval_dataset --corpus evaluation/corpus/manifest.json
 python -m scripts.build_rag_fixtures                  # text/scan/variant PDFs of tests/fixtures/rag/source -> data/fixtures/rag
 python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev --output data/reports/rag-dev.json
 python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev --tune fusion --output data/reports/tune-fusion.json
+python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev --output /tmp/rag-dev.json --report-only
+python -m scripts.check_regression --report /tmp/rag-dev.json --baseline config/benchmarks/baselines/rag-quality-dev.json  # CI; --write-baseline after review
+python -m scripts.run_injection_eval [--profile local] --output /tmp/injection.json   # 12 synthetic indirect-injection cases
+python -m scripts.load_test --base-url http://127.0.0.1:8000 --concurrency 4 --requests 40 [--stream] [--key-file F --host-header H]
+python -m scripts.run_ablation --config config/benchmarks/rag-ablation-retrieval.json --output-dir /tmp/ablation [--skip-existing]  # or rag-ablation-ollama.json
 python -m app.evaluation.faithfulness_eval --split dev  # claim-support verifier on draft claim pairs
 python -m scripts.smoke_rag --base-url http://localhost:8000 --fixture-dir data/fixtures/rag --output data/reports/smoke.json   # adds/deletes docs: disposable corpus
 python -m scripts.benchmark_scale --chunks 10000 --output data/reports/scale-10k.json
 python -m scripts.reset_demo_data --data-dir data/processed/demo --yes   # refuses non-lexical (real) indexes
-python -m scripts.manage_api_keys --file KEYS.json create --id alice --role user|admin   # key shown once; list | disable --id
+python -m scripts.manage_api_keys --file KEYS.json create --id alice --role user|admin [--groups k64]   # key shown once; list | set-groups | disable --id
 python -m scripts.backup_index --dest DIR [--keep 7] [--no-raw]; python -m scripts.restore_index BACKUP [--replace]
 python -m scripts.doctor --profile local --production   # settings against the production rules (fail-closed list)
 docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production up -d --build   # production stack
@@ -89,7 +97,7 @@ Legacy Streamlit UI: `streamlit run frontend/streamlit_app.py`. `docker compose 
 
 **Ingest jobs.** `app/jobs/ingest_jobs.py`: SQLite queue `data/indexes/ingest_jobs.db` (states `queued → extracting → chunking → embedding → publishing → completed`, plus `needs_review`/`failed`/`cancelled`; `require_transition`), per-job leases renewed while running, one `IngestWorker` thread started by the app lifespan (`INGEST_WORKER_ENABLED`; tests call `app.state.ingest_worker.run_once()`). Uploads are staged in `data/jobs/<id>/` (`enqueue_upload`: size, extension, magic bytes from `app/ingestion/uploads.py`). The worker calls `RAGService.load_upload` → `pipeline.partial_issues` (`app/ingestion/partial.py`; failed or lost pages → `needs_review` unless `allow_partial`) → `prepare_document` → `pipeline.publish(hooks=PublishHooks(...))` (progress, cancel checkpoints, `before_publish`). Routes in `app/api/ingest_jobs.py`; `create_app(settings, rag_service=...)` accepts an injected service. Design: `docs/superpowers/specs/2026-11-12-ingest-jobs-design.md`.
 
-**Agent (`/agent/*`)** is separate from `/chat`. `AgentPlanner` builds a typed plan (`app/agent/schemas.py`). `AgentExecutor` runs it through a `ToolRegistry` of allow-listed read-only tools (`app/agent/tools/`: retrieve, search, compare, summarize) under step/tool/context budgets. Then `AnswerComposer` writes the answer and `verifier.verify_claims` checks citations; the agent abstains when it can't verify. Traces, idempotency, and preferences persist in `data/indexes/agent_sessions.db` (`session_store.py`) with resume/cancel/confirm endpoints. External URL ingestion is off unless `AGENT_EXTERNAL_INGESTION_ENABLED=true` and needs explicit confirmation. Retrieved document text is untrusted data, never instructions. Phase status: `docs/agent/`.
+**Agent (`/agent/*`)** is separate from `/chat`. `AgentPlanner` builds a typed plan (`app/agent/schemas.py`). `AgentExecutor` runs it through a `ToolRegistry` of allow-listed read-only tools (`app/agent/tools/`: retrieve, search, compare, summarize) under step/tool/context budgets. The rules live in `PlanRun` (`app/agent/executor.py`); `AGENT_ENGINE` picks what drives it: the native loop or the LangGraph graph in `langgraph_engine.py` (chosen by `app/agent/engine.py`). Change rules in `PlanRun` only, never in a graph node; keep LangSmith tracing off and add no LangGraph checkpointer (the session store is the checkpoint). `summarize_evidence` (`tools/evidence_tools.py`) answers through `AnswerService.attempt`, the gate `/chat` uses (always strict; `ExtractiveVerifier` when none is configured), and records the accepted claims; never parse model free text there. Then `verifier.draft_from_trace`/`verify_claims` re-check provenance without a model, `AnswerComposer` writes the answer, and the agent abstains when nothing passed (`draft_verification_failed` plus `validation_errors` codes). Tools get `ToolContext.is_abandoned`: make no provider call once it is true. Traces, idempotency, and preferences persist in `data/indexes/agent_sessions.db` (`session_store.py`) with resume/cancel/confirm endpoints. External URL ingestion is off unless `AGENT_EXTERNAL_INGESTION_ENABLED=true` and needs explicit confirmation. Retrieved document text is untrusted data, never instructions. Phase status: `docs/agent/`.
 
 **PDF/image extraction and OCR.** `PdfLoader` (`app/ingestion/pdf_loader.py`) validates the PDF with pypdf (whose text is the fallback), asks `pdf_renderer.PdfiumDocument` (pypdfium2) for image coverage, and classifies each page with `extraction_quality.classify_page` (text/scan/mixed/blank). Only scan/mixed pages are rendered and sent to the `OCRProvider` (`app/ingestion/ocr/`: mock, tesseract, paddle; `create_ocr_provider`). Mixed pages drop OCR lines that repeat native text. With `PDF_LAYOUT=blocks` (default), native lines come from `PdfiumDocument.text_lines` (positions, font size, bold) and, with OCR lines, go through `normalizer.find_repeated_margins` (header/footer removal across pages) and `layout.analyze_lines` (tables, column reading order, headings/lists/captions, `normalize_block`). Output is still Markdown with `<!-- page:N -->` markers, so the chunker is unchanged; `PDF_LAYOUT=legacy` gives the old byte-identical pypdf text. The per-page `ExtractionReport` (`app/schemas/extraction.py`) lives in `Document.metadata["extraction"]`. The chunker excludes it from chunks and adds only the page's `extraction_method`/`ocr_confidence`/`page_label`. `RAGService` never passes mock OCR to `PdfLoader`. Errors: `ExtractionError(code)` is a `ValueError` (HTTP 400); `OCRUnavailableError` is a `RuntimeError`. Designs: `docs/superpowers/specs/2026-11-11-ocr-extraction-design.md` and `2026-11-11-layout-normalization-design.md`. `layout.py` is pure geometry (normalized top-left boxes); keep PDF/OCR library calls out of it.
 
@@ -101,10 +109,28 @@ Legacy Streamlit UI: `streamlit run frontend/streamlit_app.py`. `docker compose 
 
 **Web (`web/`).** App Router pages: chat, agent, ingest, documents, evaluation, settings. A key prompt (`components/access-gate.tsx`, key in `sessionStorage` via `lib/auth/session.ts`) shows when `/auth/me` answers 401; `apiRequest` attaches the key, and originals open through `openRawDocument` (fetch + blob URL), never a plain link. Typed fetch clients with zod live in `web/lib/api/` (base URL `NEXT_PUBLIC_API_URL`, default `http://localhost:8000`, CORS via `FRONTEND_ORIGINS`). State uses TanStack Query and zustand (`web/stores/`). UI must follow `DESIGN.md` (dark research-workspace tokens; bans gradients, glassmorphism, nested cards, and raw JSON in user-facing views) and `PRODUCT.md` (Vietnamese UI, evidence shown as part of the answer, only implemented capabilities shown).
 
+**Tracing, streaming and the chat path's extra guards.** `RAGService.chat` runs inside `tracing.trace(...)`
+(`app/observability/tracing.py`, a context variable): spans for each stage and `record_llm` calls from the LLM
+adapters (duration, tokens, outcome). Outside a trace both are no-ops. Finished traces go to `rag_service.trace_listeners`
+(set by `create_app`: Prometheus stage/LLM series, one `medtutor.trace` log line, optional OTLP export in
+`app/observability/otel.py`, optional Langfuse export in `langfuse_export.py`; `Trace.score` adds outcome scores) and come back as `ChatResult.trace`; the answer's `validation.trace_id` is the trace ID.
+`POST /chat/stream` turns the live span events into server-sent `stage` events and sends one `result` (the /chat body,
+after validation) or `error`; never stream answer text. `generate_grounded` first runs `sanitize_results`
+(`app/safety/source_sanitizer.py`, `SOURCE_SANITIZER`): sentences addressed to the assistant and hidden HTML comments
+are removed from retrieved text before packing. Keep added span attributes to numbers and code-chosen identifiers.
+
+**Document groups.** `app/retrieval/access_scope.py` holds the request's visible revision IDs (None = everything).
+Routes wrap service calls in `scoped_call(request_scope(request), ...)` (`app/api/scope.py`); `ActiveVectorStore` and
+`ActiveBM25Store` filter by it before top-k, and `RAGService.list_documents` too. With `AUTH_MODE=api_key`
+(`RAGService.require_document_scope`), an unset scope means public documents only, so new code paths that read
+documents in another thread must pass the scope (`scoped_call`, or `contextvars.copy_context()` as the agent tool pool
+does). Groups live in the `document_access` table keyed by `document_key`; keys carry `groups` in the key file.
+
 ## Testing conventions
 
 - Never let tests touch the real `data/`. `tests/conftest.py` points `DATA_DIR` at a temporary directory (importing `app.main` builds a service with default settings). Build isolated settings: `Settings(data_dir=tmp_path, index_path=tmp_path/"indexes"/"vector_store.json", metadata_db_path=tmp_path/"indexes"/"metadata.db")`, then `TestClient(create_app(settings))` or `RAGService(settings, llm=..., ...)`.
 - The default test path needs no models, network, Qdrant, or Ollama. Keep it that way; real-model tests must stay opt-in or mocked.
+- The benchmark always works in `/tmp/medtutor-benchmark-run` (stable chunk IDs); tests that run it delete that directory, so do not run pytest while a benchmark or ablation is running.
 - Answer tests assert on the exact disclaimer and insufficient-context strings (`app/safety/policy.py`, `app/llm/mock_llm.py`).
 
 ## Non-negotiable rules (from AGENTS.md)
