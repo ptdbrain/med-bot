@@ -28,7 +28,8 @@ import { useRouter } from "next/navigation";
 import { AnswerContent } from "@/features/chat/answer-content";
 import { EvidenceInspector } from "@/features/chat/evidence-inspector";
 import {
-  sendChat,
+  streamChat,
+  type ChatRequest,
   type ChatSource,
   type RagMode,
 } from "@/lib/api/chat";
@@ -79,6 +80,7 @@ export function ChatWorkspace() {
     null,
   );
   const [compactEvidenceOpen, setCompactEvidenceOpen] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const compactLayout = useMediaQuery("(max-width: 1100px)");
@@ -100,11 +102,16 @@ export function ChatWorkspace() {
   });
 
   const chatMutation = useMutation({
-    mutationFn: sendChat,
+    // Progress arrives while the answer is prepared; the answer itself only after it passed validation.
+    mutationFn: (payload: ChatRequest) => streamChat(payload, setProgress),
+    onSettled: () => setProgress(null),
   });
 
   useEffect(() => {
-    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(messages.slice(-30)));
+    window.localStorage.setItem(
+      HISTORY_KEY,
+      JSON.stringify(messages.slice(-30)),
+    );
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
@@ -232,9 +239,7 @@ export function ChatWorkspace() {
               <span className="sr-only">Chế độ RAG</span>
               <select
                 value={ragMode}
-                onChange={(event) =>
-                  setRagMode(event.target.value as RagMode)
-                }
+                onChange={(event) => setRagMode(event.target.value as RagMode)}
                 aria-label="Chế độ RAG"
               >
                 {ragModes.map((mode) => (
@@ -345,25 +350,25 @@ export function ChatWorkspace() {
                         <span>
                           {message.safetyWarning === "emergency"
                             ? "Cảnh báo khẩn cấp"
-                            : message.safetyWarning ===
-                                "blocked_medical_advice"
+                            : message.safetyWarning === "blocked_medical_advice"
                               ? "Giới hạn tư vấn y tế"
                               : `${message.mode ?? ragMode} RAG`}
                         </span>
                       </div>
                     </header>
 
-                    {message.sources.length === 0 &&
-                      !message.safetyWarning && (
-                        <div className="no-context-label">
-                          Không tìm thấy ngữ cảnh phù hợp trong kho tài liệu
-                        </div>
-                      )}
+                    {message.sources.length === 0 && !message.safetyWarning && (
+                      <div className="no-context-label">
+                        Không tìm thấy ngữ cảnh phù hợp trong kho tài liệu
+                      </div>
+                    )}
 
                     <AnswerContent
                       answer={message.content}
                       sourceCount={message.sources.length}
-                      sourceIds={message.sources.map((source) => source.source_id)}
+                      sourceIds={message.sources.map(
+                        (source) => source.source_id,
+                      )}
                       activeSourceIndex={
                         inspectedMessage?.id === message.id
                           ? activeSourceIndex
@@ -414,7 +419,7 @@ export function ChatWorkspace() {
                     </div>
                     <div>
                       <strong>MedTutor</strong>
-                      <span>Đang truy xuất bằng chứng</span>
+                      <span>{progress ?? "Đang gửi câu hỏi"}</span>
                     </div>
                   </header>
                   <div className="answer-skeleton">

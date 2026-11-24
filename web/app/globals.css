@@ -2471,6 +2471,26 @@ input:disabled {
   color: var(--warning) !important;
 }
 
+.document-groups {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary) !important;
+}
+
+.group-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  grid-column: 2 / -1;
+}
+
+.group-editor input {
+  min-width: 200px;
+  flex: 1;
+}
+
 .empty-actions {
   display: flex;
   flex-wrap: wrap;

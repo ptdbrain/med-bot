@@ -171,16 +171,24 @@ function newIdempotencyKey() {
 export function submitIngestJob(
   file: File,
   kind: UploadKind,
-  options: { allowPartial?: boolean; idempotencyKey?: string } = {},
+  options: {
+    allowPartial?: boolean;
+    idempotencyKey?: string;
+    groups?: string;
+  } = {},
 ) {
   const body = new FormData();
   body.append("file", file);
   body.append("kind", kind);
   body.append("allow_partial", options.allowPartial ? "true" : "false");
+  // Comma-separated document groups; empty = every key may read the document.
+  if (options.groups?.trim()) body.append("groups", options.groups.trim());
   return apiRequest<{ job_id: string; status: JobStatus }>("/ingest/jobs", {
     method: "POST",
     body,
-    headers: { "Idempotency-Key": options.idempotencyKey ?? newIdempotencyKey() },
+    headers: {
+      "Idempotency-Key": options.idempotencyKey ?? newIdempotencyKey(),
+    },
   });
 }
 
@@ -193,24 +201,34 @@ export function listIngestJobs(limit = 10) {
 }
 
 export function cancelIngestJob(jobId: string) {
-  return apiRequest<IngestJob>(`/ingest/jobs/${encodeURIComponent(jobId)}/cancel`, {
-    method: "POST",
-  });
+  return apiRequest<IngestJob>(
+    `/ingest/jobs/${encodeURIComponent(jobId)}/cancel`,
+    {
+      method: "POST",
+    },
+  );
 }
 
 /** Run a failed or reviewed job again; `allowPartial` publishes despite missing pages. */
-export function retryIngestJob(jobId: string, options: { allowPartial?: boolean } = {}) {
-  return apiRequest<IngestJob>(`/ingest/jobs/${encodeURIComponent(jobId)}/retry`, {
-    method: "POST",
-    body: JSON.stringify(
-      options.allowPartial === undefined ? {} : { allow_partial: options.allowPartial },
-    ),
-  });
+export function retryIngestJob(
+  jobId: string,
+  options: { allowPartial?: boolean } = {},
+) {
+  return apiRequest<IngestJob>(
+    `/ingest/jobs/${encodeURIComponent(jobId)}/retry`,
+    {
+      method: "POST",
+      body: JSON.stringify(
+        options.allowPartial === undefined
+          ? {}
+          : { allow_partial: options.allowPartial },
+      ),
+    },
+  );
 }
 
 export function ingestSampleCorpus() {
-  return apiRequest<{ jobs: Array<{ job_id: string; status: JobStatus; filename: string }> }>(
-    "/ingest/jobs/sample",
-    { method: "POST" },
-  );
+  return apiRequest<{
+    jobs: Array<{ job_id: string; status: JobStatus; filename: string }>;
+  }>("/ingest/jobs/sample", { method: "POST" });
 }

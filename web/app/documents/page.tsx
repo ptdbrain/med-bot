@@ -7,20 +7,67 @@ import {
   ExternalLink,
   FileStack,
   LoaderCircle,
+  Lock,
   Search,
   Trash2,
+  Users,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
   deleteDocument,
   getDocuments,
+  parseGroups,
   partialPages,
+  setDocumentGroups,
   type DocumentRecord,
 } from "@/lib/api/documents";
 import { ingestSampleCorpus } from "@/lib/api/ingest";
 import { useAuthSession } from "@/lib/auth/session";
 import { useOpenRaw } from "@/lib/use-open-raw";
+
+function GroupEditor({
+  document,
+  saving,
+  onSave,
+  onClose,
+}: {
+  document: DocumentRecord;
+  saving: boolean;
+  onSave: (groups: string[]) => void;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState((document.groups ?? []).join(", "));
+  return (
+    <form
+      className="group-editor"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(parseGroups(value));
+      }}
+    >
+      <label>
+        <span className="sr-only">Nhóm được xem {document.title}</span>
+        <input
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder="Để trống: công khai"
+          autoFocus
+        />
+      </label>
+      <button
+        className="button button--primary"
+        type="submit"
+        disabled={saving}
+      >
+        {saving ? <LoaderCircle className="spin" size={14} /> : "Lưu"}
+      </button>
+      <button className="button" type="button" onClick={onClose}>
+        Hủy
+      </button>
+    </form>
+  );
+}
 
 function DocumentRow({
   document,
@@ -31,6 +78,7 @@ function DocumentRow({
   onOpen,
   onDelete,
   onCancel,
+  onEditGroups,
 }: {
   document: DocumentRecord;
   deleting: boolean;
@@ -40,8 +88,10 @@ function DocumentRow({
   onOpen: () => void;
   onDelete: () => void;
   onCancel: () => void;
+  onEditGroups?: () => void;
 }) {
   const missing = partialPages(document);
+  const groups = document.groups ?? [];
   return (
     <div className="data-row">
       <div className="document-name">
@@ -53,6 +103,12 @@ function DocumentRow({
             <small className="document-warning">
               <AlertTriangle size={13} aria-hidden="true" />
               Xuất bản dù thiếu trang {missing.join(", ")}
+            </small>
+          )}
+          {groups.length > 0 && (
+            <small className="document-groups">
+              <Lock size={13} aria-hidden="true" />
+              Chỉ nhóm: {groups.join(", ")}
             </small>
           )}
         </span>
@@ -68,11 +124,7 @@ function DocumentRow({
               onClick={onDelete}
               disabled={deleting}
             >
-              {deleting ? (
-                <LoaderCircle className="spin" size={14} />
-              ) : (
-                "Xóa"
-              )}
+              {deleting ? <LoaderCircle className="spin" size={14} /> : "Xóa"}
             </button>
             <button className="button" type="button" onClick={onCancel}>
               Hủy
@@ -89,6 +141,17 @@ function DocumentRow({
                 title="Mở tệp gốc"
               >
                 <ExternalLink size={16} aria-hidden="true" />
+              </button>
+            )}
+            {onEditGroups && (
+              <button
+                className="icon-button"
+                type="button"
+                onClick={onEditGroups}
+                aria-label={`Nhóm được xem ${document.title}`}
+                title="Nhóm được xem"
+              >
+                <Users size={16} aria-hidden="true" />
               </button>
             )}
             {canDelete && (
@@ -116,6 +179,7 @@ export default function DocumentsPage() {
   const raw = useOpenRaw();
   const [query, setQuery] = useState("");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [editingGroups, setEditingGroups] = useState<string | null>(null);
   const sample = useMutation({ mutationFn: ingestSampleCorpus });
   const documents = useQuery({
     queryKey: ["documents"],
@@ -132,6 +196,15 @@ export default function DocumentsPage() {
         queryClient.invalidateQueries({ queryKey: ["documents"] }),
         queryClient.invalidateQueries({ queryKey: ["health"] }),
       ]);
+    },
+  });
+
+  const access = useMutation({
+    mutationFn: ({ docId, groups }: { docId: string; groups: string[] }) =>
+      setDocumentGroups(docId, groups),
+    onSuccess: async () => {
+      setEditingGroups(null);
+      await queryClient.invalidateQueries({ queryKey: ["documents"] });
     },
   });
 
@@ -153,7 +226,9 @@ export default function DocumentsPage() {
         <div>
           <div className="eyebrow">Nguồn tri thức</div>
           <h1>Kho tài liệu</h1>
-          <p>{documents.data?.total ?? 0} tài liệu được phép dùng làm bằng chứng.</p>
+          <p>
+            {documents.data?.total ?? 0} tài liệu được phép dùng làm bằng chứng.
+          </p>
         </div>
         {isAdmin && (
           <a className="button button--primary" href="/ingest">
@@ -210,7 +285,9 @@ export default function DocumentsPage() {
         ) : filtered.length === 0 ? (
           <div className="empty-table">
             <FileStack size={24} aria-hidden="true" />
-            <h2>{query ? "Không có kết quả phù hợp" : "Kho tài liệu đang trống"}</h2>
+            <h2>
+              {query ? "Không có kết quả phù hợp" : "Kho tài liệu đang trống"}
+            </h2>
             <p>
               {query
                 ? "Thử từ khóa khác hoặc xóa bộ lọc hiện tại."
@@ -227,7 +304,11 @@ export default function DocumentsPage() {
                   disabled={sample.isPending || sample.isSuccess}
                 >
                   {sample.isPending ? (
-                    <LoaderCircle className="spin" size={16} aria-hidden="true" />
+                    <LoaderCircle
+                      className="spin"
+                      size={16}
+                      aria-hidden="true"
+                    />
                   ) : (
                     <BookOpen size={16} aria-hidden="true" />
                   )}
@@ -240,8 +321,9 @@ export default function DocumentsPage() {
             )}
             {sample.isSuccess && (
               <p role="status">
-                Đã xếp {sample.data.jobs.length} tệp mẫu vào hàng đợi; tài liệu sẽ xuất hiện khi xử lý xong.
-                Theo dõi tại <a href="/ingest">trang Ingest</a>.
+                Đã xếp {sample.data.jobs.length} tệp mẫu vào hàng đợi; tài liệu
+                sẽ xuất hiện khi xử lý xong. Theo dõi tại{" "}
+                <a href="/ingest">trang Ingest</a>.
               </p>
             )}
             {sample.isError && (
@@ -251,27 +333,58 @@ export default function DocumentsPage() {
             )}
           </div>
         ) : (
-          filtered.map((document) => (
-            <DocumentRow
-              key={document.doc_id}
-              document={document}
-              confirmDelete={pendingDelete === document.doc_id}
-              deleting={
-                deletion.isPending && deletion.variables === document.doc_id
-              }
-              canDelete={isAdmin}
-              canOpen={me?.can_download_original ?? false}
-              onOpen={() => raw.open(document.doc_id)}
-              onDelete={() => {
-                if (pendingDelete === document.doc_id) {
-                  deletion.mutate(document.doc_id);
-                } else {
-                  setPendingDelete(document.doc_id);
+          filtered.map((document) =>
+            editingGroups === document.doc_id ? (
+              <div className="data-row" key={document.doc_id}>
+                <div className="document-name">
+                  <Users size={17} aria-hidden="true" />
+                  <span>
+                    <strong>{document.title}</strong>
+                    <small>Nhóm được xem, cách nhau bằng dấu phẩy</small>
+                    {access.isError && (
+                      <small className="document-warning">
+                        {access.error.message}
+                      </small>
+                    )}
+                  </span>
+                </div>
+                <GroupEditor
+                  document={document}
+                  saving={access.isPending}
+                  onSave={(groups) =>
+                    access.mutate({ docId: document.doc_id, groups })
+                  }
+                  onClose={() => {
+                    access.reset();
+                    setEditingGroups(null);
+                  }}
+                />
+              </div>
+            ) : (
+              <DocumentRow
+                key={document.doc_id}
+                document={document}
+                confirmDelete={pendingDelete === document.doc_id}
+                deleting={
+                  deletion.isPending && deletion.variables === document.doc_id
                 }
-              }}
-              onCancel={() => setPendingDelete(null)}
-            />
-          ))
+                canDelete={isAdmin}
+                canOpen={me?.can_download_original ?? false}
+                onOpen={() => raw.open(document.doc_id)}
+                onDelete={() => {
+                  if (pendingDelete === document.doc_id) {
+                    deletion.mutate(document.doc_id);
+                  } else {
+                    setPendingDelete(document.doc_id);
+                  }
+                }}
+                onCancel={() => setPendingDelete(null)}
+                onEditGroups={
+                  isAdmin ? () => setEditingGroups(document.doc_id) : undefined
+                }
+              />
+            ),
+          )
         )}
       </section>
     </main>

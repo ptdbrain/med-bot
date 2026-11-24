@@ -76,6 +76,7 @@ export default function IngestPage() {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<SourceKind>("document");
   const [file, setFile] = useState<File | null>(null);
+  const [groups, setGroups] = useState("");
   const [url, setUrl] = useState("");
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
 
@@ -95,8 +96,9 @@ export default function IngestPage() {
   });
   const submission = useMutation({
     mutationFn: () => {
-      if (!file || kind === "url") throw new Error("Hãy chọn một tệp trước khi ingest.");
-      return submitIngestJob(file, kind);
+      if (!file || kind === "url")
+        throw new Error("Hãy chọn một tệp trước khi ingest.");
+      return submitIngestJob(file, kind, { groups });
     },
     onSuccess: async (created) => {
       setActiveJobId(created.job_id);
@@ -117,16 +119,26 @@ export default function IngestPage() {
     queryKey: ["ingest-jobs"],
     queryFn: () => listIngestJobs(8),
     refetchInterval: (query) => {
-      const jobs = (query.state.data as { jobs: IngestJob[] } | undefined)?.jobs ?? [];
+      const jobs =
+        (query.state.data as { jobs: IngestJob[] } | undefined)?.jobs ?? [];
       return jobs.some((job) => !isJobFinished(job)) ? 3000 : false;
     },
   });
 
   const jobAction = useMutation({
-    mutationFn: ({ action, jobId }: { action: "cancel" | "retry" | "publish"; jobId: string }) =>
+    mutationFn: ({
+      action,
+      jobId,
+    }: {
+      action: "cancel" | "retry" | "publish";
+      jobId: string;
+    }) =>
       action === "cancel"
         ? cancelIngestJob(jobId)
-        : retryIngestJob(jobId, action === "publish" ? { allowPartial: true } : {}),
+        : retryIngestJob(
+            jobId,
+            action === "publish" ? { allowPartial: true } : {},
+          ),
     onSuccess: async (job) => {
       queryClient.setQueryData(["ingest-job", job.job_id], job);
       await queryClient.invalidateQueries({ queryKey: ["ingest-jobs"] });
@@ -137,7 +149,12 @@ export default function IngestPage() {
   const finishedStatus = useRef<string | null>(null);
   const job = activeJob.data;
   useEffect(() => {
-    if (!job || !isJobFinished(job) || finishedStatus.current === `${job.job_id}:${job.status}`) return;
+    if (
+      !job ||
+      !isJobFinished(job) ||
+      finishedStatus.current === `${job.job_id}:${job.status}`
+    )
+      return;
     finishedStatus.current = `${job.job_id}:${job.status}`;
     void queryClient.invalidateQueries({ queryKey: ["ingest-jobs"] });
     if (job.status === "completed") void refreshLibrary();
@@ -167,7 +184,9 @@ export default function IngestPage() {
 
   const stepActive = [
     true,
-    kind === "url" ? Boolean(url.trim()) : Boolean(file) || activeJobId !== null,
+    kind === "url"
+      ? Boolean(url.trim())
+      : Boolean(file) || activeJobId !== null,
     running || job?.status === "completed" || urlIngest.isSuccess,
     job?.status === "completed" || urlIngest.isSuccess,
   ];
@@ -202,23 +221,25 @@ export default function IngestPage() {
           <h2 id="source-heading">Dữ liệu cần lập chỉ mục</h2>
         </div>
         <div className="source-options">
-          {sourceTypes.map(({ kind: sourceKind, icon: Icon, title, description }) => (
-            <button
-              key={sourceKind}
-              className={`source-option ${
-                kind === sourceKind ? "source-option--active" : ""
-              }`}
-              type="button"
-              onClick={() => selectKind(sourceKind)}
-              aria-pressed={kind === sourceKind}
-            >
-              <Icon size={20} aria-hidden="true" />
-              <span>
-                <strong>{title}</strong>
-                <small>{description}</small>
-              </span>
-            </button>
-          ))}
+          {sourceTypes.map(
+            ({ kind: sourceKind, icon: Icon, title, description }) => (
+              <button
+                key={sourceKind}
+                className={`source-option ${
+                  kind === sourceKind ? "source-option--active" : ""
+                }`}
+                type="button"
+                onClick={() => selectKind(sourceKind)}
+                aria-pressed={kind === sourceKind}
+              >
+                <Icon size={20} aria-hidden="true" />
+                <span>
+                  <strong>{title}</strong>
+                  <small>{description}</small>
+                </span>
+              </button>
+            ),
+          )}
         </div>
 
         <form className="ingest-form" onSubmit={handleSubmit}>
@@ -247,11 +268,27 @@ export default function IngestPage() {
               <input
                 type="file"
                 accept={selected.accept}
-                onChange={(event) =>
-                  setFile(event.target.files?.[0] ?? null)
-                }
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                 required
               />
+            </label>
+          )}
+
+          {kind !== "url" && (
+            <label className="field">
+              Nhóm được xem (tùy chọn)
+              <input
+                type="text"
+                value={groups}
+                onChange={(event) => setGroups(event.target.value)}
+                placeholder="k64, lop-hoa-sinh"
+                pattern="[A-Za-z0-9._,\s-]*"
+                aria-describedby="groups-hint"
+              />
+              <small id="groups-hint">
+                Để trống: mọi khóa đều xem được. Có nhóm: chỉ khóa thuộc nhóm đó
+                và quản trị viên.
+              </small>
             </label>
           )}
 
@@ -277,7 +314,8 @@ export default function IngestPage() {
 
         {kind !== "url" && (
           <p className="ingest-hint">
-            Tệp được xử lý nền; có thể rời trang và quay lại xem tiến độ trong mục Job gần đây.
+            Tệp được xử lý nền; có thể rời trang và quay lại xem tiến độ trong
+            mục Job gần đây.
           </p>
         )}
 
@@ -308,9 +346,15 @@ export default function IngestPage() {
           <IngestJobPanel
             job={job}
             busy={jobAction.isPending}
-            onCancel={() => jobAction.mutate({ action: "cancel", jobId: job.job_id })}
-            onRetry={() => jobAction.mutate({ action: "retry", jobId: job.job_id })}
-            onPublishAnyway={() => jobAction.mutate({ action: "publish", jobId: job.job_id })}
+            onCancel={() =>
+              jobAction.mutate({ action: "cancel", jobId: job.job_id })
+            }
+            onRetry={() =>
+              jobAction.mutate({ action: "retry", jobId: job.job_id })
+            }
+            onPublishAnyway={() =>
+              jobAction.mutate({ action: "publish", jobId: job.job_id })
+            }
           />
         )}
         {activeJob.isError && (

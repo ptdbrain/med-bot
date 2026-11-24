@@ -85,3 +85,29 @@ describe("openRawDocument", () => {
     expect(tab.close).toHaveBeenCalled();
   });
 });
+
+describe("document groups", () => {
+  it("parses a comma-separated list into unique lower-case names", async () => {
+    const { parseGroups } = await import("@/lib/api/documents");
+    expect(parseGroups(" K64, lop-2 ,,k64")).toEqual(["k64", "lop-2"]);
+  });
+
+  it("sends the groups with PUT to the access endpoint", async () => {
+    const { setDocumentGroups } = await import("@/lib/api/documents");
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ doc_id: "d1", groups: ["k64"] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await setDocumentGroups("d 1", ["k64"]);
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/documents\/d%201\/access$/);
+    expect(fetchMock.mock.calls[0][1].method).toBe("PUT");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ groups: ["k64"] });
+    expect(result.groups).toEqual(["k64"]);
+    vi.unstubAllGlobals();
+  });
+});
