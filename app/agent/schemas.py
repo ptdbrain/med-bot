@@ -12,6 +12,16 @@ ToolName = Literal["retrieve", "search_documents", "compare_sources", "summarize
 AnswerStyle = Literal["definition", "comparison", "study_guide", "source_review"]
 
 
+EXACT_SPAN_METHOD = "source-id-and-exact-span; not semantic entailment"
+
+
+def verification_method(verifier: str | None) -> str:
+    """How this run's claims were checked, in words that do not promise more than the check gives."""
+    if verifier in {None, "extractive"}:
+        return EXACT_SPAN_METHOD
+    return f"source-id-and-claim-support by {verifier}; an automated judgement, not a medical review"
+
+
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
@@ -27,7 +37,8 @@ class AgentRequest(StrictModel):
     max_steps: int = Field(default=4, ge=1, le=8, strict=True)
     max_tool_calls: int = Field(default=8, ge=1, le=16, strict=True)
     max_context_tokens: int = Field(default=6000, ge=500, le=16000, strict=True)
-    max_duration_seconds: float = Field(default=30.0, ge=0.1, le=120.0)
+    # A local model needs tens of seconds per answer on CPU (draft, one verdict per claim, at most one repair).
+    max_duration_seconds: float = Field(default=120.0, ge=0.1, le=120.0)
     require_confirmation_for_external_sources: bool = True
     preferences: LearningPreferences | None = None
     remember_preferences: bool = False
@@ -166,4 +177,4 @@ class AgentRunResponse(StrictModel):
     sources: list[AgentSource] = Field(default_factory=list)
     safety_warning: str | None = None
     pending_action: PendingAction | None = None
-    verification_method: str = "source-id-and-exact-span; not semantic entailment"
+    verification_method: str = EXACT_SPAN_METHOD

@@ -1,3 +1,10 @@
+"""Run a validated plan under budgets, with a durable checkpoint around every tool call.
+
+`PlanRun` holds every rule (plan policy, budgets, cancellation, evidence admission, checkpoints) as small steps; an
+engine only decides the order they are called in. `AgentExecutor` is the plain loop; `langgraph_engine.py` drives the
+same steps as a LangGraph state graph, so both behave identically.
+"""
+
 from __future__ import annotations
 
 import time
@@ -8,6 +15,7 @@ from app.agent.content import clipped_text, context_units
 from app.agent.policy import PolicyViolation, validate_request
 from app.agent.schemas import AgentPlan, AgentRequest, AgentTrace, EvidenceSource
 from app.agent.state import ExecutionState
+from app.observability import tracing
 
 
 def _bound_arguments(step, state):
@@ -84,7 +92,145 @@ def restore_state(trace):
     return state, completed
 
 
+class PlanRun:
+    """One execution of one plan. Call `start`, then `next_step` and `execute` in turn until one says stop."""
+
+    def __init__(self, registry, plan, *, request, trace, on_checkpoint=None, is_cancelled=None):
+        self.registry = registry
+        self.plan = plan
+        self.request = request
+        self.trace = trace
+        self.on_checkpoint = on_checkpoint
+        self.is_cancelled = is_cancelled
+        self.state = ExecutionState()
+        self.completed: set[str] = set()
+        self.remaining: list = []
+        self._elapsed_before = 0
+        self._started = time.monotonic()
+        self._seconds_left = 0.0
+
+    def start(self) -> bool:
+        """Check the whole plan and restore earlier steps. False: the run is blocked and no tool may be called."""
+        trace, request = self.trace, self.request
+        trace.plan = self.plan
+        if not trace.budget:
+            trace.budget = {
+                "max_tool_calls": request.max_tool_calls,
+                "max_steps": request.max_steps,
+                "max_context_tokens": request.max_context_tokens,
+                "used_context_tokens": 0,
+                "max_duration_ms": int(request.max_duration_seconds * 1000),
+                "elapsed_ms": 0,
+            }
+        try:
+            self.plan = validate_request(request, self.plan)
+            if {step.tool for step in self.plan.steps} - set(self.registry.names):
+                raise PolicyViolation("tool_not_registered")
+            self.state, self.completed = restore_state(trace)
+        except (PolicyViolation, ValidationError, KeyError) as exc:
+            trace.fail(str(exc) if isinstance(exc, PolicyViolation) else "invalid_checkpoint", blocked=True)
+            if self.on_checkpoint:
+                self.on_checkpoint(trace)
+            return False
+        trace.status = "running"
+        self.remaining = [step for step in self.plan.steps if step.id not in self.completed]
+        self._elapsed_before = trace.budget.get("elapsed_ms", 0)
+        self._started = time.monotonic()
+        return True
+
+    def next_step(self):
+        """The next step whose dependencies are done, or None when the run is over (the trace says how it ended)."""
+        if not self.remaining:
+            self.trace.complete()
+            self.trace.current_step_id = None
+            self._checkpoint()
+            return None
+        if self._cancelled():
+            return self._cancel()
+        elapsed = time.monotonic() - self._started
+        self._seconds_left = (self.trace.budget["max_duration_ms"] - self._elapsed_before) / 1000 - elapsed
+        if self._seconds_left <= 0:
+            return self._stop("agent_timeout")
+        if self.trace.tool_call_count >= self.request.max_tool_calls or self.trace.step_count >= self.request.max_steps:
+            return self._stop("agent_budget_exhausted")
+        ready = next((step for step in self.remaining if set(step.depends_on) <= self.completed), None)
+        if ready is None:
+            return self._stop("plan_dependency_cycle")
+        self.remaining.remove(ready)
+        return ready
+
+    def execute(self, step) -> bool:
+        """Call the step's tool and admit what it returned. False: the run is over."""
+        try:
+            arguments, inherited = _bound_arguments(step, self.state)
+            self.trace.tool_call_count += 1
+            self.trace.current_step_id = step.id
+            self._checkpoint()  # Reserve the attempt durably before calling a provider.
+            with tracing.span("agent.tool", tool=step.tool) as span:
+                result = self.registry.invoke(
+                    step.tool,
+                    step.id,
+                    arguments,
+                    evidence=self.state.evidence,
+                    timeout_seconds=self._seconds_left,
+                    is_cancelled=self.is_cancelled,
+                )
+                if span is not None and not result.ok:
+                    span.status = "error"
+            if self._cancelled() or result.error_code == "agent_cancelled":
+                self._cancel()
+                return False
+            return self._record(step, inherited, result)
+        except (PolicyViolation, ValidationError):
+            self.trace.fail("invalid_tool_evidence")
+            self.trace.current_step_id = None
+            self._checkpoint()
+            return False
+
+    def _record(self, step, inherited, result) -> bool:
+        trace = self.trace
+        if result.ok and step.tool == "retrieve":
+            _admit_evidence(result, self.state, trace)
+        elif result.ok and set(result.source_ids) - set(inherited):
+            raise PolicyViolation("tool_returned_unknown_evidence")
+        trace.tool_results.append(result)
+        trace.current_step_id = None
+        if not result.ok:
+            self._stop(result.error_code or "tool_failed")
+            return False
+        trace.step_count += 1
+        self.state.step_sources[step.id] = list(result.source_ids)
+        self.completed.add(step.id)
+        trace.completed_step_ids.append(step.id)
+        self._checkpoint()
+        if trace.budget["elapsed_ms"] > trace.budget["max_duration_ms"]:
+            self._stop("agent_timeout")
+            return False
+        return True
+
+    def _cancelled(self) -> bool:
+        return bool(self.is_cancelled and self.is_cancelled())
+
+    def _cancel(self) -> None:
+        self.trace.status = "cancelled"
+        self.trace.current_step_id = None
+
+    def _stop(self, code: str) -> None:
+        self.trace.fail(code)
+        self._checkpoint()
+
+    def _checkpoint(self) -> None:
+        elapsed = int((time.monotonic() - self._started) * 1000)
+        self.trace.budget["elapsed_ms"] = self._elapsed_before + elapsed
+        if self.on_checkpoint:
+            self.on_checkpoint(self.trace)
+
+
 class AgentExecutor:
+    """The default engine: a plain loop over the plan's steps."""
+
+    engine = "native"
+
     def __init__(self, registry):
         self.registry = registry
 
@@ -104,98 +250,21 @@ class AgentExecutor:
             question=plan.goal, session_id=session_id, max_tool_calls=max_tool_calls, max_steps=max_steps
         )
         trace = trace or AgentTrace.new(session_id=request.session_id, plan=plan)
-        trace.plan = plan
-        if not trace.budget:
-            trace.budget = {
-                "max_tool_calls": request.max_tool_calls,
-                "max_steps": request.max_steps,
-                "max_context_tokens": request.max_context_tokens,
-                "used_context_tokens": 0,
-                "max_duration_ms": int(request.max_duration_seconds * 1000),
-                "elapsed_ms": 0,
-            }
-        try:
-            plan = validate_request(request, plan)
-            if {step.tool for step in plan.steps} - set(self.registry.names):
-                raise PolicyViolation("tool_not_registered")
-            state, completed = restore_state(trace)
-        except (PolicyViolation, ValidationError, KeyError) as exc:
-            trace.fail(str(exc) if isinstance(exc, PolicyViolation) else "invalid_checkpoint", blocked=True)
-            if on_checkpoint:
-                on_checkpoint(trace)
-            return trace
-        trace.status = "running"
-        remaining = [step for step in plan.steps if step.id not in completed]
-        elapsed_before = trace.budget.get("elapsed_ms", 0)
-        started = time.monotonic()
-
-        def checkpoint():
-            trace.budget["elapsed_ms"] = elapsed_before + int((time.monotonic() - started) * 1000)
-            if on_checkpoint:
-                on_checkpoint(trace)
-
-        while remaining:
-            if is_cancelled and is_cancelled():
-                trace.status = "cancelled"
-                trace.current_step_id = None
-                return trace
-            seconds_left = (trace.budget["max_duration_ms"] - elapsed_before) / 1000 - (time.monotonic() - started)
-            if seconds_left <= 0:
-                trace.fail("agent_timeout")
-                checkpoint()
-                return trace
-            if trace.tool_call_count >= request.max_tool_calls or trace.step_count >= request.max_steps:
-                trace.fail("agent_budget_exhausted")
-                checkpoint()
-                return trace
-            ready = next((step for step in remaining if set(step.depends_on) <= completed), None)
-            if ready is None:
-                trace.fail("plan_dependency_cycle")
-                checkpoint()
-                return trace
-            remaining.remove(ready)
-            try:
-                arguments, inherited = _bound_arguments(ready, state)
-                trace.tool_call_count += 1
-                trace.current_step_id = ready.id
-                checkpoint()  # Reserve the attempt durably before calling a provider.
-                result = self.registry.invoke(
-                    ready.tool,
-                    ready.id,
-                    arguments,
-                    evidence=state.evidence,
-                    timeout_seconds=seconds_left,
-                    is_cancelled=is_cancelled,
-                )
-                if (is_cancelled and is_cancelled()) or result.error_code == "agent_cancelled":
-                    trace.status = "cancelled"
-                    trace.current_step_id = None
-                    return trace
-                if result.ok and ready.tool == "retrieve":
-                    _admit_evidence(result, state, trace)
-                elif result.ok and set(result.source_ids) - set(inherited):
-                    raise PolicyViolation("tool_returned_unknown_evidence")
-                trace.tool_results.append(result)
-                trace.current_step_id = None
-                if not result.ok:
-                    trace.fail(result.error_code or "tool_failed")
-                    checkpoint()
-                    return trace
-                trace.step_count += 1
-                state.step_sources[ready.id] = list(result.source_ids)
-                completed.add(ready.id)
-                trace.completed_step_ids.append(ready.id)
-                checkpoint()
-                if trace.budget["elapsed_ms"] > trace.budget["max_duration_ms"]:
-                    trace.fail("agent_timeout")
-                    checkpoint()
-                    return trace
-            except (PolicyViolation, ValidationError):
-                trace.fail("invalid_tool_evidence")
-                trace.current_step_id = None
-                checkpoint()
-                return trace
-        trace.complete()
-        trace.current_step_id = None
-        checkpoint()
+        self._drive(
+            PlanRun(
+                self.registry,
+                plan,
+                request=request,
+                trace=trace,
+                on_checkpoint=on_checkpoint,
+                is_cancelled=is_cancelled,
+            )
+        )
         return trace
+
+    def _drive(self, run: PlanRun) -> None:
+        if not run.start():
+            return
+        while (step := run.next_step()) is not None:
+            if not run.execute(step):
+                return

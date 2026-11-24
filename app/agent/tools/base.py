@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -48,11 +49,17 @@ INPUT_MODELS = {
 }
 
 
+def _never() -> bool:
+    return False
+
+
 @dataclass(frozen=True)
 class ToolContext:
     step_id: str
     max_result_chars: int = 16000
     evidence: dict[str, EvidenceSource] = field(default_factory=dict)
+    # True once the caller gave up (time limit or cancellation): make no further provider call.
+    is_abandoned: Callable[[], bool] = _never
 
 
 class AgentTool(ABC):
@@ -64,9 +71,10 @@ class AgentTool(ABC):
     @abstractmethod
     def run(self, arguments: dict[str, Any], context: ToolContext) -> ToolResult: ...
 
-    def invoke(self, step_id: str, arguments: dict[str, Any], evidence=None) -> ToolResult:
+    def invoke(self, step_id: str, arguments: dict[str, Any], evidence=None, is_abandoned=None) -> ToolResult:
         try:
             args = INPUT_MODELS[self.name].model_validate(arguments).model_dump()
-            return self.run(args, ToolContext(step_id, self.max_result_chars, evidence or {}))
+            context = ToolContext(step_id, self.max_result_chars, evidence or {}, is_abandoned or _never)
+            return self.run(args, context)
         except (ValidationError, ValueError, KeyError, TypeError):
             return ToolResult(step_id=step_id, tool_name=self.name, ok=False, error_code="invalid_tool_arguments")

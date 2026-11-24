@@ -30,7 +30,7 @@ class FakeLLM:
 
     def generate(self, question, contexts):
         self.calls.append((question, contexts))
-        return "Hemoglobin carries oxygen. [1]"
+        return "Hemoglobin carries oxygen [1]."
 
 
 def test_registry_allowlists_and_validates_inputs_before_retrieval():
@@ -70,6 +70,7 @@ def test_evidence_tools_use_only_selected_sources_and_real_llm_contract():
         assert compared.source_ids == ["c1", "c2"]
         summary = tools.invoke("summarize_evidence", "s2", {"evidence_ids": ["c1"]}, evidence=evidence)
         assert summary.ok
+        assert summary.observation["claims"] == [{"text": "Hemoglobin carries oxygen.", "source_ids": ["c1"]}]
         assert [source.chunk.chunk_id for source in llm.calls[0][1]] == ["c1"]
         unknown = tools.invoke("summarize_evidence", "s3", {"evidence_ids": ["forged"]}, evidence=evidence)
         assert not unknown.ok and len(llm.calls) == 1

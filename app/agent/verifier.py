@@ -1,4 +1,9 @@
-"""Source provenance and exact-span checks; deliberately not an entailment model."""
+"""Source provenance for the agent's answer; the meaning of a claim is judged elsewhere.
+
+`summarize_evidence` runs each claim through the claim-support verifier that /chat uses and records who accepted it.
+Here the recorded draft is checked again without a model: every citation must be evidence this run retrieved, the text
+must respect the output policy, and a claim nobody accepted must be an exact quote of each source it cites.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +25,18 @@ _REDACTIONS = {"REDACTED_EMAIL", "REDACTED_PHONE", "REDACTED_PATIENT_ID"}
 class CitedClaim:
     text: str
     source_ids: list[str] = field(default_factory=list)
+    # The support verifier that accepted the claim; None = only an exact quote counts.
+    verified_by: str | None = None
+
+
+@dataclass(frozen=True)
+class RecordedDraft:
+    """The answer step's accepted draft. `rejected`: there was evidence, but no answer passed the checks."""
+
+    short_answer: str = ""
+    claims: list[CitedClaim] = field(default_factory=list)
+    verifier: str | None = None
+    rejected: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,13 +107,14 @@ def verify_claims(
             not ids
             or not quote
             or unsafe_source_text(claim.text)
-            or any(not spans.get(key) or quote not in normalized_span(spans[key]) for key in ids)
+            or any(not spans.get(key) for key in ids)
+            or (claim.verified_by is None and any(quote not in normalized_span(spans[key]) for key in ids))
         ):
             unsupported.append(claim.text)
     if invalid:
         errors.append("claim cites unknown source IDs")
     if unsupported:
-        errors.append("claim has no exact evidence span or violates output policy")
+        errors.append("claim is not supported by its evidence or violates output policy")
     return VerificationResult(not errors, allowed, invalid, unsupported, errors)
 
 
@@ -145,34 +163,12 @@ def verify_answer(
     )
 
 
-def claims_from_summary(trace) -> list[CitedClaim]:
+def draft_from_trace(trace) -> RecordedDraft:
     results = [result for result in trace.tool_results if result.ok and result.tool_name == "summarize_evidence"]
     if not results:
-        return []
-    result = results[-1]
-    summary = result.observation.get("summary", "")
-    order = result.observation.get("ordered_source_ids", [])
-    if order != result.source_ids:
-        return [CitedClaim("invalid summary source mapping", [])]
-    body = re.split(r"(?m)^\s*2\.\s+[^\n]*\n", summary, maxsplit=1)
-    text = body[-1]
-    if len(body) == 2:
-        text = re.split(r"(?m)^\s*3\.\s+", text, maxsplit=1)[0]
-    claims = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        markers = [marker for marker in _CITATION.findall(line) if marker not in _REDACTIONS]
-        ids = []
-        for marker in markers:
-            if marker.isdigit() and 1 <= int(marker) <= len(order):
-                ids.append(order[int(marker) - 1])
-            elif marker in order:
-                ids.append(marker)
-            else:
-                ids.append("__unknown_citation__")
-        quote = _CITATION.sub(lambda m: m.group() if m.group(1) in _REDACTIONS else "", line).strip()
-        quote = re.sub(r"\.\.\.$", "", quote).strip()
-        claims.append(CitedClaim(quote, list(dict.fromkeys(ids))))
-    return claims
+        return RecordedDraft()
+    observation = results[-1].observation
+    verifier = observation.get("verifier")
+    claims = [CitedClaim(claim["text"], list(claim["source_ids"]), verifier) for claim in observation.get("claims", [])]
+    rejected = observation.get("validation") != "no_evidence" and not claims
+    return RecordedDraft(observation.get("short_answer", ""), claims, verifier, rejected)

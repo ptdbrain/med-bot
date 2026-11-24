@@ -11,7 +11,9 @@ class AnswerComposer:
     def __init__(self, guardrails=None):
         self.guardrails = guardrails or MedicalGuardrails()
 
-    def compose(self, question: str, claims, trace, *, answer_style="definition", required_headings=None) -> str:
+    def compose(
+        self, question: str, claims, trace, *, short_answer="", answer_style="definition", required_headings=None
+    ) -> str:
         safety = self.guardrails.check(question)
         if not safety.allowed:
             return safety.message or self.guardrails.with_disclaimer(INSUFFICIENT_CONTEXT_MESSAGE)
@@ -26,8 +28,9 @@ class AnswerComposer:
         }
         body = "\n".join(f"- {claim.text} " + " ".join(f"[{key}]" for key in claim.source_ids) for claim in claims)
         ids = list(dict.fromkeys(key for claim in claims for key in claim.source_ids))
+        short = short_answer or "các đoạn trích liên quan trong tài liệu."
         answer = (
-            f"{HEADINGS[0]}\n{labels.get(answer_style, 'Tóm tắt')}: các đoạn trích liên quan trong tài liệu.\n\n"
+            f"{HEADINGS[0]}\n{labels.get(answer_style, 'Tóm tắt')}: {short}\n\n"
             f"{HEADINGS[1]}\n{body}\n\n{HEADINGS[2]}\n" + " ".join(f"[{key}]" for key in ids) + f"\n\n{HEADINGS[3]}"
         )
         answer = self.guardrails.with_disclaimer(answer)

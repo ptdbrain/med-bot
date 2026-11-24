@@ -28,7 +28,7 @@ SQLite is authoritative. One trace ID survives create/executor/checkpoints/final
 
 Typed tool args, plan/dependency policy, context budgets and source proof stay enforced. External fetch is through a bounded provider adapter: public HTTP(S), DNS/address checks, redirect checks, size/type/time limits, provenance; default tests inject fetchers and never access network. External workflow is opt-in and cannot be enabled by request fields.
 
-`max_context_tokens` currently conservatively accounts UTF-8 bytes for unique evidence; disclose this and do not claim exact provider token usage. Timeout discards late read-only results; it does not claim to kill an already running provider call.
+`max_context_tokens` currently conservatively accounts UTF-8 bytes for unique evidence; disclose this and do not claim exact provider token usage. Timeout discards late read-only results; it does not claim to kill an already running provider call, but the answer step makes no further model call once its caller stopped waiting (`ToolContext.is_abandoned`, 2026-11-24).
 
 UI: dedicated `/agent` workspace using existing design tokens/components, task form, load trace, poll running state, plan/tool/evidence/budget panels, explicit confirmation/deny, resume/cancel. Keep `/chat` unchanged. Show failure/abstention/status honestly; do not present raw draft or chain-of-thought.
 

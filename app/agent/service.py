@@ -11,18 +11,27 @@ from pydantic import ValidationError
 from app.agent.composer import AnswerComposer
 from app.agent.confirmation import ConfirmationManager
 from app.agent.content import redact_value
-from app.agent.executor import AgentExecutor
+from app.agent.engine import create_executor
 from app.agent.external_sources import ExternalSourceAdapter, validate_public_url
 from app.agent.observability import agent_event
 from app.agent.planner import AgentPlanner
 from app.agent.policy import validate_request
-from app.agent.schemas import AgentPlan, AgentRequest, AgentRunResponse, AgentSource, AgentTrace, PendingAction
+from app.agent.schemas import (
+    AgentPlan,
+    AgentRequest,
+    AgentRunResponse,
+    AgentSource,
+    AgentTrace,
+    PendingAction,
+    verification_method,
+)
 from app.agent.session_store import TERMINAL, TraceBusy, TraceConflict, request_fingerprint
 from app.agent.tools.evidence_tools import CompareSourcesTool, SummarizeEvidenceTool
 from app.agent.tools.registry import ToolRegistry
 from app.agent.tools.retrieval_tools import RetrieveTool, SearchDocumentsTool
-from app.agent.verifier import claims_from_summary, verify_claims
+from app.agent.verifier import draft_from_trace, verify_claims
 from app.llm.mock_llm import INSUFFICIENT_CONTEXT_MESSAGE
+from app.observability import tracing
 from app.safety.medical_guardrails import MedicalGuardrails
 from app.safety.pii_redaction import redact_pii
 
@@ -37,19 +46,25 @@ class AgentService:
         session_store=None,
         external_adapter=None,
         external_ingestion_enabled=None,
+        engine=None,
     ):
         self.guardrails = MedicalGuardrails()
         self.session_store = session_store
+        settings = getattr(rag_service, "settings", None)
         self.registry = registry or ToolRegistry(
             [
                 RetrieveTool(rag_service),
                 SearchDocumentsTool(rag_service),
                 CompareSourcesTool(),
-                SummarizeEvidenceTool(rag_service.llm),
+                SummarizeEvidenceTool(
+                    rag_service.llm,
+                    getattr(rag_service, "generation_context", None),
+                    timeout_seconds=getattr(settings, "agent_answer_timeout_seconds", None),
+                ),
             ]
         )
         self.planner = planner or AgentPlanner()
-        self.executor = AgentExecutor(self.registry)
+        self.executor = create_executor(engine or getattr(settings, "agent_engine", "native"), self.registry)
         self.composer = composer or AnswerComposer(self.guardrails)
         self.external_ingestion_enabled = (
             getattr(getattr(rag_service, "settings", None), "agent_external_ingestion_enabled", False)
@@ -124,6 +139,22 @@ class AgentService:
         return self._execute(trace, request)
 
     def _execute(self, trace, request):
+        settings = getattr(self._rag_service, "settings", None)
+        with tracing.trace(
+            "agent",
+            listeners=getattr(self._rag_service, "trace_listeners", None),
+            price_input_per_mtok=getattr(settings, "llm_price_input_per_mtok", 0.0),
+            price_output_per_mtok=getattr(settings, "llm_price_output_per_mtok", 0.0),
+            engine=self.executor.engine,
+            plan_steps=len(trace.plan.steps),
+            run_id=trace.trace_id,
+        ) as active:
+            response = self._execute_traced(trace, request)
+            active.score("agent_completed", response.trace.status == "completed")
+            active.score("answered", bool(response.sources))
+            return response
+
+    def _execute_traced(self, trace, request):
         owner = uuid4().hex
         if self.session_store is not None:
             record = self.session_store.claim(trace.trace_id, owner, request.max_duration_seconds + 30)
@@ -164,9 +195,18 @@ class AgentService:
             else:
                 message = "Không thể hoàn tất tác vụ trong giới hạn hoặc với các công cụ hiện có."
             return self._finish(trace, self.guardrails.with_disclaimer(message), owner=owner)
-        claims = claims_from_summary(trace)
-        verification = verify_claims(claims, trace)
-        answer = self.composer.compose(request.question, claims, trace, answer_style=trace.plan.answer_style)
+        draft = draft_from_trace(trace)
+        claims = draft.claims
+        with tracing.span("agent.verify", claims=len(claims)):
+            verification = verify_claims(claims, trace)
+        with tracing.span("agent.compose"):
+            answer = self.composer.compose(
+                request.question,
+                claims,
+                trace,
+                short_answer=draft.short_answer,
+                answer_style=trace.plan.answer_style,
+            )
         used = (
             {key for claim in claims for key in claim.source_ids}
             if verification.valid and INSUFFICIENT_CONTEXT_MESSAGE not in answer
@@ -189,10 +229,16 @@ class AgentService:
                                 },
                             ),
                         )
-        if claims and not verification.valid and "draft_verification_failed" not in trace.errors:
+        rejected = draft.rejected or (claims and not verification.valid)
+        if rejected and "draft_verification_failed" not in trace.errors:
             trace.errors.append("draft_verification_failed")
         public = self._public_trace(trace, len(claims) if verification.valid else 0, verification.valid)
-        response = AgentRunResponse(answer=answer, trace=public, sources=list(sources.values()))
+        response = AgentRunResponse(
+            answer=answer,
+            trace=public,
+            sources=list(sources.values()),
+            verification_method=verification_method(draft.verifier),
+        )
         if self.session_store is not None:
             # After verification, replace transient draft checkpoints with their public form.
             self.session_store.save(public, response=response, owner=owner)
@@ -212,7 +258,9 @@ class AgentService:
         public = trace.model_copy(deep=True)
         for result in public.tool_results:
             if result.tool_name == "summarize_evidence":
-                result.observation.pop("summary", None)
+                # The draft is transient: only its verified text is shown, as the answer.
+                for key in ("short_answer", "claims", "summary"):
+                    result.observation.pop(key, None)
                 result.observation.setdefault("verified_claim_count", claim_count)
                 result.observation.setdefault("draft_verified", valid)
         return public

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Event
 
 from app.agent.content import redact_value
 from app.agent.schemas import EvidenceSource, ToolResult
@@ -45,8 +46,12 @@ class ToolRegistry:
             key: EvidenceSource.model_validate(value.model_dump()).model_copy(deep=True)
             for key, value in (evidence or {}).items()
         }
+        abandoned = Event()
         try:
-            future = self._pool.submit(tool.invoke, step_id, dict(arguments), snapshot)
+            # The worker thread inherits the request's context (document access scope, trace, snapshot pin).
+            future = self._pool.submit(
+                contextvars.copy_context().run, tool.invoke, step_id, dict(arguments), snapshot, abandoned.is_set
+            )
         except (RuntimeError, OSError, ValueError, TypeError, KeyError):
             self._slots.release()
             raise
@@ -55,6 +60,7 @@ class ToolRegistry:
             deadline = time.monotonic() + min(tool.timeout_seconds, timeout_seconds or tool.timeout_seconds)
             while True:
                 if is_cancelled and is_cancelled():
+                    abandoned.set()
                     future.cancel()
                     return ToolResult(step_id=step_id, tool_name=name, ok=False, error_code="agent_cancelled")
                 remaining = deadline - time.monotonic()
@@ -75,6 +81,7 @@ class ToolRegistry:
             if len(json.dumps(result.observation, ensure_ascii=False)) > tool.max_result_chars:
                 return ToolResult(step_id=step_id, tool_name=name, ok=False, error_code="tool_output_too_large")
         except TimeoutError:
+            abandoned.set()
             future.cancel()
             result = ToolResult(step_id=step_id, tool_name=name, ok=False, error_code="tool_timeout")
         except (RuntimeError, OSError, ValueError, TypeError, KeyError):
