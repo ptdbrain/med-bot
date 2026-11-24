@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "description": "Ablation of the real retrieval stack (BGE-M3 dense + BM25, cross-encoder rerank, relevance gate) on the dev split with the extractive mock generator and verifier, so it fits in memory without a generator. Answer metrics show what reaches generation (coverage, refusals), not answer quality. Draft labels; dev only. Run with scripts.run_ablation.",
+  "profile": "demo",
+  "dataset": {
+    "manifest": "evaluation/corpus/manifest.json",
+    "cases": "evaluation/cases"
+  },
+  "corpus": {
+    "variant": "text_pdf",
+    "fixtures_dir": "data/fixtures/rag"
+  },
+  "ks": [
+    5,
+    10
+  ],
+  "latency": {
+    "warmup": 3
+  },
+  "reference_system": "full",
+  "primary_system": "full",
+  "baselines": [],
+  "settings": {},
+  "systems": [
+    {
+      "name": "full",
+      "rag_mode": "rerank",
+      "ablates": "nothing removed (reference)",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "mock",
+        "use_mock_llm": true
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_reranker",
+      "rag_mode": "hybrid",
+      "ablates": "cross-encoder rerank; the gate falls back to dense/lexical scores",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "mock",
+        "use_mock_llm": true
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_bm25",
+      "rag_mode": "rerank",
+      "ablates": "BM25 branch",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "hybrid_sparse_weight": 0.0,
+        "llm_provider": "mock",
+        "use_mock_llm": true
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_dense",
+      "rag_mode": "rerank",
+      "ablates": "dense (BGE-M3) branch",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "hybrid_dense_weight": 0.0,
+        "llm_provider": "mock",
+        "use_mock_llm": true
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_relevance_gate",
+      "rag_mode": "rerank",
+      "ablates": "relevance gate (accept every candidate)",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "relevance_calibration_path": "configs/relevance/ablation-accept-all.json",
+        "llm_provider": "mock",
+        "use_mock_llm": true
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    }
+  ]
+}

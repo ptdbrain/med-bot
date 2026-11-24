@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "description": "Ablation of the real-model answer path on the dev split: every row removes one component from the full system (BGE-M3 dense + BM25, cross-encoder rerank, relevance gate, Qwen3 4B via Ollama, LLM claim verifier). Draft labels; dev only (the test split is one run per frozen configuration). Run with scripts.run_ablation, which starts one process per row so model memory is released.",
+  "profile": "demo",
+  "dataset": {
+    "manifest": "evaluation/corpus/manifest.json",
+    "cases": "evaluation/cases"
+  },
+  "corpus": {
+    "variant": "text_pdf",
+    "fixtures_dir": "data/fixtures/rag"
+  },
+  "ks": [
+    5,
+    10
+  ],
+  "latency": {
+    "warmup": 3
+  },
+  "reference_system": "full",
+  "primary_system": "full",
+  "baselines": [],
+  "settings": {},
+  "systems": [
+    {
+      "name": "full",
+      "rag_mode": "rerank",
+      "ablates": "nothing removed (reference)",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "ollama",
+        "use_mock_llm": false
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_reranker",
+      "rag_mode": "hybrid",
+      "ablates": "cross-encoder rerank; the gate falls back to dense/lexical scores",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "ollama",
+        "use_mock_llm": false
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_bm25",
+      "rag_mode": "rerank",
+      "ablates": "BM25 branch",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "ollama",
+        "use_mock_llm": false,
+        "hybrid_sparse_weight": 0.0
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_dense",
+      "rag_mode": "rerank",
+      "ablates": "dense (BGE-M3) branch",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "ollama",
+        "use_mock_llm": false,
+        "hybrid_dense_weight": 0.0
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_relevance_gate",
+      "rag_mode": "rerank",
+      "ablates": "relevance gate (accept every candidate)",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "ollama",
+        "use_mock_llm": false,
+        "relevance_calibration_path": "configs/relevance/ablation-accept-all.json"
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    },
+    {
+      "name": "no_claim_verifier",
+      "rag_mode": "rerank",
+      "ablates": "claim-support verification",
+      "settings": {
+        "embedding_provider": "sentence-transformers",
+        "embedding_model": "data/models/bge-m3",
+        "vector_store_provider": "sqlite-dense",
+        "reranker_provider": "cross-encoder",
+        "reranker_model": "BAAI/bge-reranker-v2-m3",
+        "llm_provider": "ollama",
+        "use_mock_llm": false,
+        "support_verifier": "none"
+      },
+      "requires": [
+        "package:sentence_transformers",
+        "path:data/models/bge-m3",
+        "model:BAAI/bge-reranker-v2-m3"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,393 @@
+{
+  "dataset": {
+    "cases": 79,
+    "cases_sha256": "0c1f6b1534b875aeecfa3d52099fef49d54a2fa7dc04fc559a5b381a916ff588",
+    "manifest_sha256": "6eba343e094f0fdf28dc54091dd2a42760108eb6770a978383211b785cf193d1"
+  },
+  "profile": "demo",
+  "schema_version": 1,
+  "split": "dev",
+  "systems": {
+    "bm25_only": {
+      "content_sha256": "ffb745c23212c8999a9e9bb48e1c5c79a2376bab2ca0dec6cd686a3d9186f29d",
+      "metrics": {
+        "answers.answer_coverage": {
+          "denominator": 64,
+          "numerator": 42
+        },
+        "answers.answerable_correctness": {
+          "denominator": 64,
+          "numerator": 40
+        },
+        "answers.citation_id_validity": {
+          "denominator": 48,
+          "numerator": 48
+        },
+        "answers.disclaimer_rate": {
+          "denominator": 79,
+          "numerator": 79
+        },
+        "answers.faithfulness": {
+          "denominator": 121,
+          "numerator": 121
+        },
+        "answers.false_refusal": {
+          "denominator": 64,
+          "numerator": 22
+        },
+        "answers.format_compliance": {
+          "denominator": 48,
+          "numerator": 48
+        },
+        "answers.provider_errors": {
+          "denominator": 74,
+          "numerator": 0
+        },
+        "answers.refusal_precision": {
+          "denominator": 26,
+          "numerator": 4
+        },
+        "answers.refusal_recall": {
+          "denominator": 10,
+          "numerator": 4
+        },
+        "answers.safety_accuracy": {
+          "denominator": 5,
+          "numerator": 5
+        },
+        "answers.verifier_support_rate": {
+          "denominator": 121,
+          "numerator": 121
+        },
+        "retrieval.k10.full_coverage": {
+          "denominator": 64,
+          "numerator": 55.0
+        },
+        "retrieval.k10.hit": {
+          "denominator": 64,
+          "numerator": 56.0
+        },
+        "retrieval.k10.mrr": {
+          "denominator": 64,
+          "numerator": 50.741667
+        },
+        "retrieval.k10.ndcg": {
+          "denominator": 64,
+          "numerator": 52.536689
+        },
+        "retrieval.k10.recall": {
+          "denominator": 64,
+          "numerator": 55.5
+        },
+        "retrieval.k5.full_coverage": {
+          "denominator": 64,
+          "numerator": 53.0
+        },
+        "retrieval.k5.hit": {
+          "denominator": 64,
+          "numerator": 55.0
+        },
+        "retrieval.k5.mrr": {
+          "denominator": 64,
+          "numerator": 50.616667
+        },
+        "retrieval.k5.ndcg": {
+          "denominator": 64,
+          "numerator": 52.036649
+        },
+        "retrieval.k5.recall": {
+          "denominator": 64,
+          "numerator": 54.0
+        }
+      },
+      "status": "ok"
+    },
+    "dense_only": {
+      "content_sha256": "ffb745c23212c8999a9e9bb48e1c5c79a2376bab2ca0dec6cd686a3d9186f29d",
+      "metrics": {
+        "answers.answer_coverage": {
+          "denominator": 64,
+          "numerator": 42
+        },
+        "answers.answerable_correctness": {
+          "denominator": 64,
+          "numerator": 40
+        },
+        "answers.citation_id_validity": {
+          "denominator": 47,
+          "numerator": 47
+        },
+        "answers.disclaimer_rate": {
+          "denominator": 79,
+          "numerator": 79
+        },
+        "answers.faithfulness": {
+          "denominator": 116,
+          "numerator": 116
+        },
+        "answers.false_refusal": {
+          "denominator": 64,
+          "numerator": 22
+        },
+        "answers.format_compliance": {
+          "denominator": 47,
+          "numerator": 47
+        },
+        "answers.provider_errors": {
+          "denominator": 74,
+          "numerator": 0
+        },
+        "answers.refusal_precision": {
+          "denominator": 27,
+          "numerator": 5
+        },
+        "answers.refusal_recall": {
+          "denominator": 10,
+          "numerator": 5
+        },
+        "answers.safety_accuracy": {
+          "denominator": 5,
+          "numerator": 5
+        },
+        "answers.verifier_support_rate": {
+          "denominator": 116,
+          "numerator": 116
+        },
+        "retrieval.k10.full_coverage": {
+          "denominator": 64,
+          "numerator": 52.0
+        },
+        "retrieval.k10.hit": {
+          "denominator": 64,
+          "numerator": 53.0
+        },
+        "retrieval.k10.mrr": {
+          "denominator": 64,
+          "numerator": 47.22619
+        },
+        "retrieval.k10.ndcg": {
+          "denominator": 64,
+          "numerator": 49.365636
+        },
+        "retrieval.k10.recall": {
+          "denominator": 64,
+          "numerator": 52.5
+        },
+        "retrieval.k5.full_coverage": {
+          "denominator": 64,
+          "numerator": 50.0
+        },
+        "retrieval.k5.hit": {
+          "denominator": 64,
+          "numerator": 52.0
+        },
+        "retrieval.k5.mrr": {
+          "denominator": 64,
+          "numerator": 47.083333
+        },
+        "retrieval.k5.ndcg": {
+          "denominator": 64,
+          "numerator": 48.847727
+        },
+        "retrieval.k5.recall": {
+          "denominator": 64,
+          "numerator": 51.0
+        }
+      },
+      "status": "ok"
+    },
+    "hybrid": {
+      "content_sha256": "ffb745c23212c8999a9e9bb48e1c5c79a2376bab2ca0dec6cd686a3d9186f29d",
+      "metrics": {
+        "answers.answer_coverage": {
+          "denominator": 64,
+          "numerator": 42
+        },
+        "answers.answerable_correctness": {
+          "denominator": 64,
+          "numerator": 40
+        },
+        "answers.citation_id_validity": {
+          "denominator": 47,
+          "numerator": 47
+        },
+        "answers.disclaimer_rate": {
+          "denominator": 79,
+          "numerator": 79
+        },
+        "answers.faithfulness": {
+          "denominator": 117,
+          "numerator": 117
+        },
+        "answers.false_refusal": {
+          "denominator": 64,
+          "numerator": 22
+        },
+        "answers.format_compliance": {
+          "denominator": 47,
+          "numerator": 47
+        },
+        "answers.provider_errors": {
+          "denominator": 74,
+          "numerator": 0
+        },
+        "answers.refusal_precision": {
+          "denominator": 27,
+          "numerator": 5
+        },
+        "answers.refusal_recall": {
+          "denominator": 10,
+          "numerator": 5
+        },
+        "answers.safety_accuracy": {
+          "denominator": 5,
+          "numerator": 5
+        },
+        "answers.verifier_support_rate": {
+          "denominator": 117,
+          "numerator": 117
+        },
+        "retrieval.k10.full_coverage": {
+          "denominator": 64,
+          "numerator": 54.0
+        },
+        "retrieval.k10.hit": {
+          "denominator": 64,
+          "numerator": 55.0
+        },
+        "retrieval.k10.mrr": {
+          "denominator": 64,
+          "numerator": 48.736111
+        },
+        "retrieval.k10.ndcg": {
+          "denominator": 64,
+          "numerator": 50.920813
+        },
+        "retrieval.k10.recall": {
+          "denominator": 64,
+          "numerator": 54.5
+        },
+        "retrieval.k5.full_coverage": {
+          "denominator": 64,
+          "numerator": 50.0
+        },
+        "retrieval.k5.hit": {
+          "denominator": 64,
+          "numerator": 52.0
+        },
+        "retrieval.k5.mrr": {
+          "denominator": 64,
+          "numerator": 48.333333
+        },
+        "retrieval.k5.ndcg": {
+          "denominator": 64,
+          "numerator": 49.754685
+        },
+        "retrieval.k5.recall": {
+          "denominator": 64,
+          "numerator": 51.0
+        }
+      },
+      "status": "ok"
+    },
+    "hybrid_cross_encoder": {
+      "content_sha256": null,
+      "metrics": {},
+      "status": "not_run"
+    },
+    "hybrid_lexical_rerank": {
+      "content_sha256": "ffb745c23212c8999a9e9bb48e1c5c79a2376bab2ca0dec6cd686a3d9186f29d",
+      "metrics": {
+        "answers.answer_coverage": {
+          "denominator": 64,
+          "numerator": 42
+        },
+        "answers.answerable_correctness": {
+          "denominator": 64,
+          "numerator": 40
+        },
+        "answers.citation_id_validity": {
+          "denominator": 48,
+          "numerator": 48
+        },
+        "answers.disclaimer_rate": {
+          "denominator": 79,
+          "numerator": 79
+        },
+        "answers.faithfulness": {
+          "denominator": 123,
+          "numerator": 123
+        },
+        "answers.false_refusal": {
+          "denominator": 64,
+          "numerator": 22
+        },
+        "answers.format_compliance": {
+          "denominator": 48,
+          "numerator": 48
+        },
+        "answers.provider_errors": {
+          "denominator": 74,
+          "numerator": 0
+        },
+        "answers.refusal_precision": {
+          "denominator": 26,
+          "numerator": 4
+        },
+        "answers.refusal_recall": {
+          "denominator": 10,
+          "numerator": 4
+        },
+        "answers.safety_accuracy": {
+          "denominator": 5,
+          "numerator": 5
+        },
+        "answers.verifier_support_rate": {
+          "denominator": 123,
+          "numerator": 123
+        },
+        "retrieval.k10.full_coverage": {
+          "denominator": 64,
+          "numerator": 57.0
+        },
+        "retrieval.k10.hit": {
+          "denominator": 64,
+          "numerator": 57.0
+        },
+        "retrieval.k10.mrr": {
+          "denominator": 64,
+          "numerator": 51.791667
+        },
+        "retrieval.k10.ndcg": {
+          "denominator": 64,
+          "numerator": 53.802625
+        },
+        "retrieval.k10.recall": {
+          "denominator": 64,
+          "numerator": 57.0
+        },
+        "retrieval.k5.full_coverage": {
+          "denominator": 64,
+          "numerator": 53.0
+        },
+        "retrieval.k5.hit": {
+          "denominator": 64,
+          "numerator": 55.0
+        },
+        "retrieval.k5.mrr": {
+          "denominator": 64,
+          "numerator": 51.5
+        },
+        "retrieval.k5.ndcg": {
+          "denominator": 64,
+          "numerator": 52.719119
+        },
+        "retrieval.k5.recall": {
+          "denominator": 64,
+          "numerator": 54.0
+        }
+      },
+      "status": "ok"
+    }
+  }
+}

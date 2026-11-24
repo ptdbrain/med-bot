@@ -1,0 +1,13 @@
+{
+  "calibration_status": "ablation",
+  "note": "Accepts every candidate. Only for the ablation row no_relevance_gate; never use in production.",
+  "missing_score_policy": "lexical",
+  "default": {
+    "reranker_accept": 0.0,
+    "reranker_reject": 0.0,
+    "dense_accept": 0.0,
+    "lexical_min_coverage": 0.0
+  },
+  "rerankers": {},
+  "embeddings": {}
+}

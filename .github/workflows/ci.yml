@@ -23,13 +23,25 @@ jobs:
           cache: pip
       - name: Install (no model downloads; optional model tests stay skipped)
         run: |
-          pip install -r requirements.txt -r requirements-nlp.txt -r requirements-ocr.txt -r requirements-tokenization.txt
+          pip install -r requirements.txt -r requirements-nlp.txt -r requirements-ocr.txt -r requirements-tokenization.txt \
+            -r requirements-langfuse.txt -r requirements-langgraph.txt
       - name: Lint and format
         run: |
           ruff check app scripts tests services
           black --check app scripts tests services
       - name: Tests
         run: python -m pytest tests -q
+      - name: Agent tests again, driven by the LangGraph engine
+        run: TEST_AGENT_ENGINE=langgraph python -m pytest tests -q -k "agent or document_access"
+      - name: Regression evaluation (offline dev benchmark vs committed baseline)
+        # The fixtures are rendered with Liberation Sans, like the baseline; a different corpus text is reported as
+        # "not comparable" instead of being scored. Only the dev split runs here (test is one run per frozen config).
+        run: |
+          sudo apt-get install -y --no-install-recommends fonts-liberation
+          python -m scripts.run_benchmark --config config/benchmarks/rag-quality.json --split dev \
+            --output "$RUNNER_TEMP/rag-dev.json" --report-only
+          python -m scripts.check_regression --report "$RUNNER_TEMP/rag-dev.json" \
+            --baseline config/benchmarks/baselines/rag-quality-dev.json
 
   web:
     runs-on: ubuntu-24.04
