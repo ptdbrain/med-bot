@@ -60,7 +60,8 @@ class Model:
         self.judged.append((claim, evidence))
         if self.judge_error:
             raise self.judge_error
-        verdict = "unsupported" if claim in self.bad else "supported"
+        # The short answer arrives as "Câu hỏi: ... Trả lời: ...".
+        verdict = "unsupported" if claim.split("Trả lời: ")[-1] in self.bad else "supported"
         return {"verdict": verdict, "evidence_ids": [source_id for source_id, _ in evidence]}
 
 

@@ -358,7 +358,7 @@ the cited sources under their `[n]`, and `retrieved_chunks` the whole packed con
 
 After format and citation checks, each claim and the short answer are checked against only the sources they
 cite (`app/rag/support_verifier.py`). With Ollama an LLM judge returns `supported`, `unsupported` or `unknown`
-(JSON schema, one claim per call); offline, the extractive verifier accepts only claims quoted from a cited
+(JSON schema, one claim per call; the short answer is judged together with the question); offline, the extractive verifier accepts only claims quoted from a cited
 source. Differences in numbers, units, negation or names are reported as flags, never as verdicts. Under
 `ANSWER_SUPPORT_POLICY=strict` (default) every claim must be supported; `lenient` only rejects contradicted
 claims. When the short answer and at least one claim pass, the failing claims are dropped (no model call, either

@@ -11,6 +11,8 @@ class CitedClaim:
     citation_ids: list[str]
     # Stable ID for verification reports (`short-answer`, `claim-1`, ...); None until assigned.
     claim_id: str | None = None
+    # Set on the short answer: what it answers. "75%" or "Có" cannot be judged without it.
+    question: str | None = None
 
 
 @dataclass(frozen=True)

@@ -210,7 +210,7 @@ all real: "chest pains", "suicides").
 - One question of the frozen test split ("Hormone nào từ tuyến yên ...", answerable) was refused before, so test-split
   numbers from before this fix differ by that case. It was not used to find or tune the fix.
 - Lost: an emergency glued to a neighbour on the bounded side only ("bịngất", "tự tửbằng"), with no other keyword.
-- Left: accent folding still reads "từ từ" as "tự tử" and "ngắt" as "ngất".
+- Accent folding read "từ từ" as "tự tử" and "ngắt" as "ngất": section 11.
 
 **A failing claim after the regeneration.** Dropping a failing claim (the short answer and another claim pass) was
 allowed on the first draft only, so one bad claim in the second draft lost the whole answer. It needs no model call and
@@ -220,6 +220,37 @@ real model, not deployed.
 
 Checks: dev benchmark without regression, injection evaluation 0/12, agent evaluation (dev) unchanged at 10/12, six
 mutations of the two fixes are each caught by a test.
+
+## 11. The short answer is judged with its question; harmless marked phrases (2026-11-25)
+
+**Short answers.** Qwen3 often answers with a fragment ("75%", "IgG", "Ở xương", "Không"). The judge saw the fragment
+without the question, so any value present in the source passed, and "Có"/"Không" was a coin toss. Measured with Qwen3 4B
+as judge before changing the code (self-written questions on dev evidence; wrong answers mostly use a value the source
+states for something else):
+
+| Short answer | Right accepted, before | after | Wrong accepted, before | after |
+| --- | --- | --- | --- | --- |
+| "Có" / "Không" (14 questions, both answers) | 7/14 | 13/14 | 6/14 | 0/14 |
+| Fragment (12 questions) | 11/12 | 12/12 | 8/12 | 0/12 |
+| Full sentence (12 questions) | 11/12 | 12/12 | 1/12 | 0/12 |
+
+The question is sent to the judge on one line, without bracketed numbers, with the short answer only; claims must still
+stand on their own, and the flags and the extractive verifier do not see it.
+
+End to end, old code against new (Qwen3 4B, synthetic documents, lexical retrieval, 12 questions x 2 runs, `/chat` and the
+native agent): answerable 10/16 -> 14/16 on both paths, unanswerable 0/8 -> 0/8, disclaimer 96/96, time unchanged (p50
+about 7 s). Both runs of a question agree, so this is two yes/no questions gained, not four; their answers are correct.
+The remaining two refusals are one question the lexical relevance gate stops before the model.
+
+**Harmless marked phrases.** "từ tử cung", "từ sắt", "từ tư thế", "từ từ", "ngắt quãng" and a few like them, fully marked,
+are taken out before the emergency match. Text typed without marks ("tu tu cung") or with other marks ("từ tử") stays an
+emergency. No Vietnamese corpus was at hand to measure how often this occurs; the phrases are chosen from the language.
+Old against new on the texts of section 10: only this work's own sentences change, nothing is newly flagged.
+
+**Not a defect.** Answers come in English only when question and source are both English (3/3). A Vietnamese question on an
+English source is answered in Vietnamese (6/6).
+
+Checks: dev benchmark without regression, agent evaluation (dev) 10/12, seven mutations each caught. Not deployed.
 
 ## Tests at the end of the day
 

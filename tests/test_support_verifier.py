@@ -124,6 +124,37 @@ def test_llm_verifier_sees_only_the_cited_sources_and_keeps_flags_as_flags():
     assert result.verdict == "supported" and "number_mismatch" in result.flags
 
 
+def test_the_judge_reads_the_short_answer_together_with_the_question():
+    packed = _packed(FILTRATION)
+    claim = "Mỗi ngày cầu thận lọc khoảng 180 lít dịch"
+    question = "Mỗi ngày bao nhiêu lít\nđược thải thành nước tiểu [2]?"
+    judge = FakeJudge({})
+    llm = ScriptedLLM(_result("Khoảng 180 lít [1].", (claim, ["1"])), _result("Khoảng 180 lít [1].", (claim, ["1"])))
+
+    AnswerService(llm, MedicalGuardrails(), verifier=LLMSupportVerifier(judge, name="fake")).answer(question, packed)
+
+    # Alone, "180 lít" is in the source; only the question shows that it answers something else. One line, and no
+    # bracketed number that could pose as a source.
+    asked = "Câu hỏi: Mỗi ngày bao nhiêu lít được thải thành nước tiểu (2)? Trả lời: Khoảng 180 lít"
+    assert judge.seen[0][0].rstrip(" .") == asked
+    assert judge.seen[1] == (claim, ["1"])  # a claim must stand on its own
+
+
+def test_the_question_never_reaches_the_flags_or_the_extractive_check():
+    packed = _packed(FILTRATION)
+    claim = CitedClaim(
+        "Mỗi ngày cầu thận lọc khoảng 180 lít dịch", ["1"], "short-answer", "Có phải không, 55 mL hay IgG?"
+    )
+    plain = CitedClaim(claim.text, ["1"], "short-answer")
+
+    [extractive] = ExtractiveVerifier().verify([claim], packed)
+    [judged] = LLMSupportVerifier(FakeJudge({}), name="fake").verify([claim], packed)
+    [without] = LLMSupportVerifier(FakeJudge({}), name="fake").verify([plain], packed)
+
+    assert extractive.verdict == "supported"
+    assert judged.flags == without.flags
+
+
 def test_verifier_timeout_is_unknown_and_an_outage_is_a_stage_error():
     packed = _packed(FILTRATION)
     claim = CitedClaim("Mỗi ngày cầu thận lọc khoảng 180 lít dịch", ["1"])

@@ -138,6 +138,15 @@ class ExtractiveVerifier:
         return results
 
 
+def judged_text(claim: CitedClaim) -> str:
+    """What the judge is shown. The question is one line without bracketed numbers: it cannot pose as a source."""
+    text = strip_citations(claim.text)
+    if not claim.question:
+        return text
+    question = " ".join(neutralize_citations(claim.question).split())
+    return f"Câu hỏi: {question} Trả lời: {text}"
+
+
 class SupportJudge(Protocol):
     def judge_support(self, claim: str, evidence: list[tuple[str, str]], *, timeout: float) -> dict: ...
 
@@ -161,9 +170,8 @@ class LLMSupportVerifier:
             if index > self.max_claims:
                 results.append(ClaimSupport(claim_id, "unknown", [], "verifier_budget_exceeded", flags))
                 continue
-            text = strip_citations(claim.text)
             try:
-                judged = self.judge.judge_support(text, evidence, timeout=self.timeout_seconds)
+                judged = self.judge.judge_support(judged_text(claim), evidence, timeout=self.timeout_seconds)
             except TimeoutError:
                 results.append(ClaimSupport(claim_id, "unknown", [], "verifier_timeout", flags))
                 continue

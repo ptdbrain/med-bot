@@ -98,11 +98,12 @@ def render_answer(draft: AnswerDraft, packed: PackedContext) -> tuple[str, list[
     return text, cited
 
 
-def verifiable_claims(draft: AnswerDraft) -> list[CitedClaim]:
-    """The short answer is a factual claim too: it is checked against its own citations, or those of the claims."""
+def verifiable_claims(draft: AnswerDraft, question: str | None = None) -> list[CitedClaim]:
+    """The short answer is a factual claim too: it is checked against its own citations, or those of the claims, and
+    as the answer to the question. The other claims must stand on their own."""
     union = list(dict.fromkeys(cited for claim in draft.claims for cited in claim.citation_ids))
     short_ids = list(dict.fromkeys(citation_ids(draft.short_answer))) or union
-    claims = [CitedClaim(draft.short_answer, short_ids, "short-answer")] if draft.short_answer.strip() else []
+    claims = [CitedClaim(draft.short_answer, short_ids, "short-answer", question)] if draft.short_answer.strip() else []
     return claims + [
         CitedClaim(c.text, list(c.citation_ids), f"claim-{i}") for i, c in enumerate(draft.claims, start=1)
     ]
@@ -163,13 +164,15 @@ class AnswerService:
         self.strict = policy == "strict"
         self.policy = policy
 
-    def _check(self, result: GenerationResult, packed: PackedContext) -> tuple[list[str], list[ClaimSupport]]:
+    def _check(
+        self, result: GenerationResult, packed: PackedContext, question: str
+    ) -> tuple[list[str], list[ClaimSupport]]:
         with tracing.span("validate"):
             errors = validate_generation(result, set(packed.source_map))
         if errors or self.verifier is None:
             return errors, []
         self._continue()
-        claims = verifiable_claims(result.draft)
+        claims = verifiable_claims(result.draft, question)
         with tracing.span("verify", claims=len(claims)):
             support = self.verifier.verify(claims, packed)
         return support_errors(support, strict=self.strict), support
@@ -209,7 +212,7 @@ class AnswerService:
             generations += 1
             with tracing.span("generate", attempt=generations, sources=len(packed.items)):
                 result = structured_generation(self.llm, question, packed.items, errors)
-            errors, support = self._check(result, packed)
+            errors, support = self._check(result, packed, question)
             if errors and support:
                 repaired = self._drop_failing(result, support)
                 if repaired is not None:
