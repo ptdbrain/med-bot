@@ -157,6 +157,20 @@ def test_unsupported_claims_are_dropped_within_the_single_repair_budget():
     assert [claim["verdict"] for claim in support["claims"]] == ["supported", "supported"]
 
 
+def test_model_text_that_no_check_covers_is_never_shown():
+    packed = _packed(FILTRATION)
+    claim = "Mỗi ngày cầu thận lọc khoảng 180 lít dịch"
+    draft = AnswerDraft(f"{claim} [1].", "Suy thận cấp luôn cần lọc máu ngay.", [CitedClaim(claim, ["1"])])
+
+    for verifier in (ExtractiveVerifier(), None):
+        llm = ScriptedLLM(GenerationResult(draft, "stop", {}, None))
+        output = AnswerService(llm, MedicalGuardrails(), verifier=verifier).answer("Q?", packed)
+
+        # The lead sentence is not a claim: it has no citation and no support verdict.
+        assert output.validation["status"] == "valid" and "180 lít" in output.answer
+        assert "lọc máu" not in output.answer
+
+
 def test_citation_and_support_failures_share_one_repair():
     packed = _packed(FILTRATION)
     llm = ScriptedLLM(

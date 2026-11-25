@@ -66,7 +66,10 @@ def _location(entry: dict) -> str:
 
 
 def render_answer(draft: AnswerDraft, packed: PackedContext) -> tuple[str, list[str]]:
-    """The answer text and the cited source IDs (packed numbering), in order."""
+    """The answer text and the cited source IDs (packed numbering), in order.
+
+    `draft.explanation` is not shown: it carries no citation and no support verdict covers it.
+    """
     cited: list[str] = []
     claim_lines = []
     for claim in draft.claims:
@@ -84,11 +87,10 @@ def render_answer(draft: AnswerDraft, packed: PackedContext) -> tuple[str, list[
     for source_id in cited:
         entry = packed.source_map[source_id]
         source_lines.append(f"[{source_id}] {entry.get('title')} - {_location(entry)} ({entry.get('source_path')})")
-    explanation = [draft.explanation.strip()] if draft.explanation.strip() else []
     text = "\n\n".join(
         [
             f"{SECTION_HEADINGS[0]}\n{draft.short_answer.strip()}",
-            f"{SECTION_HEADINGS[1]}\n" + "\n".join(explanation + claim_lines),
+            f"{SECTION_HEADINGS[1]}\n" + "\n".join(claim_lines),
             f"{SECTION_HEADINGS[2]}\n" + "\n".join(source_lines),
             f"{SECTION_HEADINGS[3]}\n{MEDICAL_DISCLAIMER}",
         ]

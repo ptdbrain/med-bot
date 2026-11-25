@@ -92,6 +92,17 @@ def test_a_paraphrased_answer_the_judge_supports_is_shown_with_its_source(tmp_pa
     assert observation["draft_verified"] is True and observation["verified_claim_count"] == 1
 
 
+def test_the_unchecked_lead_sentence_of_a_draft_is_not_shown(tmp_path):
+    lead = GenerationResult(
+        AnswerDraft("Khoảng 7 đến 10 ngày.", "Ai cũng cần truyền tiểu cầu.", [CitedClaim(PARAPHRASE, ["1"])]),
+        "stop",
+        {},
+        None,
+    )
+    response = make(tmp_path, Model(lead)).run(AgentRequest(question=QUESTION))
+    assert PARAPHRASE in response.answer and "truyền tiểu cầu" not in response.model_dump_json()
+
+
 def test_a_claim_the_judge_rejects_is_left_out_and_cites_nothing(tmp_path):
     model = Model(draft("Khoảng 7 đến 10 ngày.", (PARAPHRASE, ["1"]), (INVENTED, ["1"])), bad=[INVENTED])
     response = make(tmp_path, model).run(AgentRequest(question=QUESTION))

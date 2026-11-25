@@ -16,7 +16,7 @@ class CitedClaim:
 @dataclass(frozen=True)
 class AnswerDraft:
     short_answer: str
-    explanation: str
+    explanation: str  # accepted from the model for validation, never shown: nothing verifies it
     claims: list[CitedClaim]
 
 
