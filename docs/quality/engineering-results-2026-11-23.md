@@ -195,7 +195,31 @@ Fix: the answer step uses the structured draft and the claim-support gate of `/c
 
 Safety filter, all 7,663 MIRAGE questions (no model): 335 refused (4.4%): MedQA-US 241/1273 (18.9%), MMLU 40/1089,
 MedMCQA 50/4183, PubMedQA* 2/500, BioASQ 2/618. Exam vignettes ("chest pain", "diagnosed") read like personal
-emergencies or requests; a few match only inside another word ("ngat" in "elongated"). Not fixed.
+emergencies or requests; a few match only inside another word ("ngat" in "elongated"; fixed in section 10). The vignette refusals are not.
+
+## 10. Two fixes found with the MIRAGE run (2026-11-25)
+
+**Emergency words inside ordinary words.** "tu tu" (folded "tự tử") matched inside "từ tuần", "từ tuổi", "từ tuyến" and
+"in situ tumor", "ngat" (folded "ngất") inside "elongated" and "prolongation": study questions got the emergency answer.
+Only these two keywords are bounded now, each on the one side where that happens, so a missing space on the other side
+and drawn-out letters still match. "khó thở" and the English keywords are unchanged (their matches inside words were
+all real: "chest pains", "suicides").
+- Old against new detector on every text at hand (about 89,000: evaluation sets, project texts, MIRAGE, PubMed
+  sentences): 42 flags removed (7 of them this work's own tests and notes), all inside a word, none added. 14 emergency
+  phrasings stay flagged (tests).
+- One question of the frozen test split ("Hormone nào từ tuyến yên ...", answerable) was refused before, so test-split
+  numbers from before this fix differ by that case. It was not used to find or tune the fix.
+- Lost: an emergency glued to a neighbour on the bounded side only ("bịngất", "tự tửbằng"), with no other keyword.
+- Left: accent folding still reads "từ từ" as "tự tử" and "ngắt" as "ngất".
+
+**A failing claim after the regeneration.** Dropping a failing claim (the short answer and another claim pass) was
+allowed on the first draft only, so one bad claim in the second draft lost the whole answer. It needs no model call and
+now applies to both drafts. Replaying the recorded drafts and verdicts of section 9 without a model: one run 15 -> 15
+answered, the other 16 -> 17, the answer with the miscopied number (shown without that claim). Not yet run with the
+real model, not deployed.
+
+Checks: dev benchmark without regression, injection evaluation 0/12, agent evaluation (dev) unchanged at 10/12, six
+mutations of the two fixes are each caught by a test.
 
 ## Tests at the end of the day
 

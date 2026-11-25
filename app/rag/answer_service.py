@@ -138,10 +138,11 @@ class AnswerAttempt:
 
 
 class AnswerService:
-    """Generation → format/citation validation → claim support, with ONE repair shared by all of them.
+    """Generation → format/citation validation → claim support, with at most ONE more generation for all of them.
 
-    The repair is either dropping failing claims (when the short answer and at least one claim pass) or one more
-    generation with the error codes and the same context; it never adds sources.
+    When the short answer and at least one claim pass, the failing claims are dropped instead; that needs no model
+    call, so it applies to the second draft too. Otherwise the second draft gets the error codes and the same context.
+    Neither adds sources.
     """
 
     def __init__(
@@ -209,11 +210,10 @@ class AnswerService:
             with tracing.span("generate", attempt=generations, sources=len(packed.items)):
                 result = structured_generation(self.llm, question, packed.items, errors)
             errors, support = self._check(result, packed)
-            if errors and support and repairs_left:
+            if errors and support:
                 repaired = self._drop_failing(result, support)
                 if repaired is not None:
                     result, support, dropped = repaired
-                    repairs_left -= 1
                     errors = []
             if not errors or not repairs_left:
                 break

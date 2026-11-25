@@ -361,8 +361,8 @@ cite (`app/rag/support_verifier.py`). With Ollama an LLM judge returns `supporte
 (JSON schema, one claim per call); offline, the extractive verifier accepts only claims quoted from a cited
 source. Differences in numbers, units, negation or names are reported as flags, never as verdicts. Under
 `ANSWER_SUPPORT_POLICY=strict` (default) every claim must be supported; `lenient` only rejects contradicted
-claims. Format, citation and support problems share one repair: drop the failing claims, or regenerate once with
-the same sources. A verifier that is down or times out gives HTTP 503, not "not found". Settings:
+claims. When the short answer and at least one claim pass, the failing claims are dropped (no model call, either
+draft); other format, citation and support problems share one regeneration with the same sources. A verifier that is down or times out gives HTTP 503, not "not found". Settings:
 `SUPPORT_VERIFIER=auto|extractive|llm|none`, `SUPPORT_VERIFIER_TIMEOUT_SECONDS`, `SUPPORT_MAX_CLAIMS`.
 Measure a verifier with `python -m app.evaluation.faithfulness_eval --split dev` (draft claim pairs in
 `evaluation/claims/`).

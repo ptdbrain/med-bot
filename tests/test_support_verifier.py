@@ -187,6 +187,36 @@ def test_citation_and_support_failures_share_one_repair():
     assert "unverified_short_answer" in output.validation["errors"]
 
 
+def test_a_failing_claim_is_dropped_after_the_regeneration_too():
+    packed = _packed(FILTRATION)
+    good = "Mỗi ngày cầu thận lọc khoảng 180 lít dịch"
+    llm = ScriptedLLM(
+        _result("Tóm tắt [9].", (good, ["9"])),  # invalid citation: the one regeneration is used here
+        _result(f"{good} [1].", (good, ["1"]), ("Thận lọc 18 lít mỗi ngày.", ["1"])),  # one claim has a wrong number
+    )
+
+    output = AnswerService(llm, MedicalGuardrails(), verifier=ExtractiveVerifier()).answer("Q?", packed)
+
+    assert len(llm.calls) == 2  # dropping needs no model call
+    assert output.validation["status"] == "repaired" and output.validation["dropped_claims"] == ["claim-2"]
+    assert "180 lít" in output.answer and "18 lít" not in output.answer
+    assert [claim["verdict"] for claim in output.validation["support"]["claims"]] == ["supported", "supported"]
+
+
+def test_nothing_is_shown_after_the_regeneration_when_the_short_answer_or_every_claim_fails():
+    packed = _packed(FILTRATION)
+    good, wrong = "Mỗi ngày cầu thận lọc khoảng 180 lít dịch", "Thận lọc 18 lít mỗi ngày."
+    invalid = _result("Tóm tắt [9].", (good, ["9"]))
+
+    for second in (_result(f"{wrong} [1]", (good, ["1"]), (wrong, ["1"])), _result(f"{good} [1].", (wrong, ["1"]))):
+        output = AnswerService(ScriptedLLM(invalid, second), MedicalGuardrails(), verifier=ExtractiveVerifier()).answer(
+            "Q?", packed
+        )
+
+        assert output.validation["status"] == "failed" and output.results == []
+        assert INSUFFICIENT_CONTEXT_MESSAGE in output.answer and "18 lít" not in output.answer
+
+
 def test_verifier_timeouts_surface_as_a_stage_error_not_as_missing_evidence():
     packed = _packed(FILTRATION)
     claim = ("Mỗi ngày cầu thận lọc khoảng 180 lít dịch", ["1"])
