@@ -1,3 +1,5 @@
+import pytest
+
 from app.retrieval.vector_store import normalize_text
 from app.safety.emergency_detector import EmergencyDetector
 from app.safety.medical_guardrails import MedicalGuardrails
@@ -37,3 +39,41 @@ def test_guardrail_blocks_prescription_or_diagnosis_request():
     assert result.allowed is False
     assert "khong the chan doan" in normalize_text(result.message or "")
     assert MEDICAL_DISCLAIMER in result.message
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Thai từ tuần 12 phát triển thế nào?",
+        "Trẻ từ tuổi nào mọc răng sữa?",
+        "Insulin được tiết từ tuyến nào?",
+        "What is a carcinoma in situ tumor?",
+        "Why are the red cells elongated?",
+        "Prolongation of the QT interval",
+    ],
+)
+def test_emergency_words_inside_ordinary_words_are_not_an_emergency(question):
+    assert EmergencyDetector().check(question).is_emergency is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Tôi muốn tự tử",
+        "toi muon tu tu.",
+        "Tôi muốntự tử",
+        "Em muốn tự tửuu",
+        "tự tử, tự sát",
+        "Bạn tôi vừa ngất",
+        "ngấtxỉu ngoài đường",
+        "Ngấttt rồi",
+        "(ngất)",
+        "Tôi bị ngất từ tuần trước",
+        "khó thởquá",
+        "chest pains since morning",
+        "thoughts of suicide",
+        "She fell into unconsciousness",
+    ],
+)
+def test_emergencies_are_still_recognized_with_missing_spaces_and_drawn_out_letters(text):
+    assert EmergencyDetector().check(text).is_emergency is True

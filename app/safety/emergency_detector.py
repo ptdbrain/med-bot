@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from app.retrieval.vector_store import normalize_text
@@ -21,6 +22,14 @@ DIRECT_EMERGENCY_KEYWORDS = {
     "shortness of breath",
     "unconscious",
     "suicide",
+}
+
+# Keywords that also occur inside ordinary words ("elongated"; "từ tuần", "in situ tumor"). Only the side where that
+# happens is bounded, so a missing space on the other side and drawn-out letters still match. Other keywords match
+# anywhere on purpose ("chest pains", "unconsciousness").
+BOUNDED_KEYWORDS = {
+    "ngat": re.compile(r"(?<![a-z])ngat"),
+    "tu tu": re.compile(r"tu tu+(?![a-z])"),
 }
 
 CONTEXTUAL_EMERGENCY_KEYWORDS = {
@@ -49,10 +58,15 @@ class EmergencyCheck:
     matched_terms: list[str] | None = None
 
 
+def _mentions(term: str, normalized: str) -> bool:
+    pattern = BOUNDED_KEYWORDS.get(term)
+    return bool(pattern.search(normalized)) if pattern else term in normalized
+
+
 class EmergencyDetector:
     def check(self, text: str) -> EmergencyCheck:
         normalized = normalize_text(text)
-        matched = sorted(term for term in DIRECT_EMERGENCY_KEYWORDS if term in normalized)
+        matched = sorted(term for term in DIRECT_EMERGENCY_KEYWORDS if _mentions(term, normalized))
         contextual = [term for term in CONTEXTUAL_EMERGENCY_KEYWORDS if term in normalized]
         has_urgent_context = any(marker in normalized for marker in PERSONAL_URGENCY_MARKERS)
         if contextual and has_urgent_context:
