@@ -146,8 +146,56 @@ Fix: the answer step uses the structured draft and the claim-support gate of `/c
   comparison in the short answer without claims, and its repair gives up); `/chat` answered it 3 of 3 times with the
   same sources in another order. A repair note that explains the error was tried and was **not** better (8/10 against
   10/10 answered), so it was not kept.
+- Deployed to the closed beta the same day (LangGraph engine) and run through the public address with the request the
+  web page sends, over the one ingested document: three answerable questions, two runs each, 6/6 answered (before: 0/3
+  and a timeout) in 8-50 s; one more run of each was compared with the document and held nothing that is not in it.
+  Two questions the document does not answer were refused; an emergency and a prescription request were blocked before
+  retrieval. No question or answer text in the logs. Not clicked in a browser.
+- `/chat` printed `draft.explanation`, a lead sentence no check covers. It is no longer shown. Impact was small: Qwen3
+  wrote none in 8 of 8 questions.
 - Self-written questions, tiny samples, no reviewer: this shows the defect is gone, not how good the answers are.
 - Offline: `/chat` benchmark without regression; agent evaluation (dev) unchanged at 10/12, the same two cases failing.
+
+## 9. A tiny run on MIRAGE (2026-11-25)
+
+[MIRAGE](https://github.com/gzxiong/MIRAGE) (Xiong et al., 2024; commit `392943a`): `app/evaluation/mirage.py`,
+`scripts/run_mirage.py`. The protocol was fixed before any result; nothing was tuned on it. 20 PubMedQA* questions
+(seed 20261125) over 100 PubMed abstracts without their conclusions, the gold abstract of every question included.
+**Not comparable with the MIRAGE leaderboard** (full corpora, hidden gold documents, 500 questions).
+
+| PubMedQA*, 20 questions | Correct | Answered | Wilson 95% (correct) | p50 |
+| --- | --- | --- | --- | --- |
+| Always "yes" (no model) | 12/20 | 20/20 | 39-78% | - |
+| Qwen3 4B without documents | 10/20 | 20/20 | 30-70% | 1.0 s |
+| Qwen3 4B + this retrieval, picks an option | 17/20 | 20/20 | 64-95% | 2.7 s |
+| The `/chat` answer path (citations, strict gate) | 12/20 | 17/20 | 39-78% | 15.7 s |
+
+- With documents against without: 7 better, 0 worse (sign test p = 0.016). Against always "yes": 5 better, 0 worse
+  (p = 0.06), so not established.
+- The `/chat` path against picking an option directly: 0 better, 5 worse (p = 0.06). It answered 17, 12 of them right;
+  the direct arm got 14 of those 17 right, and all 3 the path refused. No sign here that the gate raises precision.
+- **Harness correction.** The first run added "start with exactly one of the words Có / Không / Chưa rõ" to the
+  question. Qwen3 then wrote a one-word short answer, which the judge (it does not see the question) cannot check:
+  11/20, 14 answered. The numbers above send the question as typed; a separate model step reads the option off the
+  accepted answer. The instruction changed how answers failed but hardly the score (two runs as typed: 11 and 12).
+- Where the path lost against the direct arm (one recorded run as typed, 6 questions, read against the sources):
+  2 Qwen3 said the source is not enough (PubMedQA* removes the authors' conclusion, so the source indeed does not
+  state it); 1 the judge refused "suicidal symptoms" for "suicide attempts"; 1 the judge correctly refused a
+  miscopied number ("p = -0.007" for "p = 0.007"), and the rest of that answer was lost because the one repair was
+  already used; 2 accepted and wrong ("serious side effects" from mild ones; a "maybe" answered "yes").
+  All four refused questions have the answer "yes", the direct arm's most frequent choice, so part of its lead may be
+  that habit. The direct arm also sees the options; the path does not.
+- The judge passed all 5 wrong answers of that run: the label is the authors' conclusion, the judge only checks the
+  cited text. This measures exam accuracy, not groundedness.
+- 17 of 20 final short answers were in English although the prompt asks for Vietnamese (question and source are
+  English).
+- Retrieval: the gold abstract was first for 20/20 questions with BM25, dense, hybrid and rerank. The corpus is too
+  easy to tell them apart. Rerank p50 9.8 s (8 CPUs, machine in use).
+- MIRAGE's own scorer reads a missing answer as "A" (the most common answer here): it would give the path 15/20.
+
+Safety filter, all 7,663 MIRAGE questions (no model): 335 refused (4.4%): MedQA-US 241/1273 (18.9%), MMLU 40/1089,
+MedMCQA 50/4183, PubMedQA* 2/500, BioASQ 2/618. Exam vignettes ("chest pain", "diagnosed") read like personal
+emergencies or requests; a few match only inside another word ("ngat" in "elongated"). Not fixed.
 
 ## Tests at the end of the day
 
