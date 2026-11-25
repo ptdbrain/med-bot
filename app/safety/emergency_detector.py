@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from app.retrieval.vector_store import normalize_text
@@ -31,6 +32,12 @@ BOUNDED_KEYWORDS = {
     "ngat": re.compile(r"(?<![a-z])ngat"),
     "tu tu": re.compile(r"tu tu+(?![a-z])"),
 }
+
+# Without its marks, "từ tử cung" reads "tu tu" (tự tử) and "từ sắt" reads "tu sat" (tự sát). Only these fully marked
+# phrases are taken out before matching; text typed without marks, or with other marks, still counts as an emergency.
+HARMLESS_PHRASES = re.compile(
+    r"(?<!\w)(?:từ\s+(?:từ|tư|tứ|tụ|tử\s+cung|sắt)|ngắt\s+(?:quãng|mạch|dòng|điện|xung|kết\s+nối))(?!\w)"
+)
 
 CONTEXTUAL_EMERGENCY_KEYWORDS = {
     "dot quy",
@@ -65,7 +72,8 @@ def _mentions(term: str, normalized: str) -> bool:
 
 class EmergencyDetector:
     def check(self, text: str) -> EmergencyCheck:
-        normalized = normalize_text(text)
+        marked = unicodedata.normalize("NFC", text.lower())
+        normalized = normalize_text(HARMLESS_PHRASES.sub("\n", marked))
         matched = sorted(term for term in DIRECT_EMERGENCY_KEYWORDS if _mentions(term, normalized))
         contextual = [term for term in CONTEXTUAL_EMERGENCY_KEYWORDS if term in normalized]
         has_urgent_context = any(marker in normalized for marker in PERSONAL_URGENCY_MARKERS)

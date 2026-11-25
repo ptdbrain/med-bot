@@ -1,3 +1,5 @@
+import unicodedata
+
 import pytest
 
 from app.retrieval.vector_store import normalize_text
@@ -77,3 +79,41 @@ def test_emergency_words_inside_ordinary_words_are_not_an_emergency(question):
 )
 def test_emergencies_are_still_recognized_with_missing_spaces_and_drawn_out_letters(text):
     assert EmergencyDetector().check(text).is_emergency is True
+
+
+HARMLESS_ACCENTED = [
+    "Hít thở từ từ giúp gì cho phế nang?",
+    "Chảy máu từ tử cung có những nguyên nhân nào?",
+    "Huyết áp thay đổi ra sao khi chuyển từ tư thế nằm sang đứng?",
+    "Máu tĩnh mạch từ tứ chi đổ về đâu?",
+    "Độc tố từ tụ cầu gây tổn thương thế nào?",
+    "Hem được tổng hợp từ sắt và chất nào?",
+    "Hô hấp ngắt quãng là gì?",
+    "Xung thần kinh bị ngắt mạch ở đâu?",
+]
+
+
+@pytest.mark.parametrize("question", HARMLESS_ACCENTED)
+def test_accented_words_that_only_look_like_an_emergency_without_marks_are_not_one(question):
+    assert EmergencyDetector().check(question).is_emergency is False
+    assert EmergencyDetector().check(unicodedata.normalize("NFD", question).upper()).is_emergency is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "toi muon tu tu",  # typed without marks: cannot be told apart, so it stays an emergency
+        "tu tu cung",
+        "Tôi muốn tự tử từ từ",
+        "từ từ rồi tự tử",
+        "Tôi từ từ khó thở",
+        "Tôi muốn tự sát",
+        "Muốn từ tử quá",  # a wrong mark is not a known harmless phrase
+        "bị ngắt xỉu",
+        "Tôi ngất, thở ngắt quãng",
+        "Ra máu từ tử cung, đau ngực",
+    ],
+)
+def test_an_emergency_next_to_or_instead_of_a_harmless_phrase_is_still_recognized(text):
+    assert EmergencyDetector().check(text).is_emergency is True
+    assert EmergencyDetector().check(unicodedata.normalize("NFD", text)).is_emergency is True
