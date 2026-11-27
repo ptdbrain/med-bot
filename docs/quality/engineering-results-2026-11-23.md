@@ -215,8 +215,7 @@ all real: "chest pains", "suicides").
 **A failing claim after the regeneration.** Dropping a failing claim (the short answer and another claim pass) was
 allowed on the first draft only, so one bad claim in the second draft lost the whole answer. It needs no model call and
 now applies to both drafts. Replaying the recorded drafts and verdicts of section 9 without a model: one run 15 -> 15
-answered, the other 16 -> 17, the answer with the miscopied number (shown without that claim). Not yet run with the
-real model, not deployed.
+answered, the other 16 -> 17, the answer with the miscopied number (shown without that claim). Deployed, see section 11.
 
 Checks: dev benchmark without regression, injection evaluation 0/12, agent evaluation (dev) unchanged at 10/12, six
 mutations of the two fixes are each caught by a test.
@@ -250,7 +249,13 @@ Old against new on the texts of section 10: only this work's own sentences chang
 **Not a defect.** Answers come in English only when question and source are both English (3/3). A Vietnamese question on an
 English source is answered in Vietnamese (6/6).
 
-Checks: dev benchmark without regression, agent evaluation (dev) 10/12, seven mutations each caught. Not deployed.
+Checks: dev benchmark without regression, agent evaluation (dev) 10/12, seven mutations each caught.
+
+Deployed to the closed beta the same day (commit `6d0d6b1`, backend only) and run through the public address. Five study
+questions answered as emergencies before are not any more; five emergency phrasings and a prescription request still
+are. The agent answered 6/6 questions about the one ingested document (8-51 s); a yes/no question was answered correctly
+with "Có" and the two questions the document does not answer were refused, on `/chat` and the agent. No error and no
+question or answer text in the logs. Not clicked in a browser.
 
 ## Tests at the end of the day
 
